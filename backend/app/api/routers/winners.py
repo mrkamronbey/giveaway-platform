@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import Response
+from sqlalchemy import func, select
+
+from app.api.deps import DbSession, can, client_ip, get_contest_or_404, paginate_params, require
+from app.api.routers.participants import build_query
+from app.api.serializers import draw_out, mini_participant, participant_out
+from app.core import permissions as P
+from app.models import AdminUser, ContestParticipant, WinnerDraw
+from app.schemas import DrawIn, DrawOut, Page, ParticipantOut
+from app.services import draw_service, export_service, rules
+from app.services.audit import log_action
+
+router = APIRouter(prefix="/api", tags=["winners"])
+
+
+@router.get("/contests/{contest_id}/leaderboard", response_model=Page[ParticipantOut])
+async def leaderboard(
+    contest_id: int,
+    session: DbSession,
+    admin: AdminUser = require(P.WINNERS_READ),
+    q: str | None = Query(default=None, max_length=100),
+    eligible: bool | None = None,
+    page: int = 1,
+    page_size: int = 50,
+) -> Page[ParticipantOut]:
+    contest = await get_contest_or_404(session, contest_id)
+    page, page_size = paginate_params(page, page_size)
+    stmt = build_query(contest, q, eligible, True, None, None, None, None)
+    total = await session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+    rows = (
+        await session.scalars(
+            stmt.order_by(ContestParticipant.valid_referrals_count.desc(), ContestParticipant.registered_at.asc())
+            .offset((page - 1) * page_size).limit(page_size)
+        )
+    ).unique().all()
+    show_phone = can(admin, P.PARTICIPANTS_PHONE)
+    return Page(items=[participant_out(p, show_phone=show_phone) for p in rows], total=int(total or 0), page=page, page_size=page_size)
+
+
+@router.get("/contests/{contest_id}/eligible", response_model=dict)
+async def eligible_summary(contest_id: int, session: DbSession, _: AdminUser = require(P.WINNERS_READ)) -> dict:
+    """Authoritative eligible count computed from referral rows (same query the draw uses)."""
+    contest = await get_contest_or_404(session, contest_id)
+    rows = await draw_service.eligible_participant_rows(session, contest)
+    registered = await session.scalar(
+        select(func.count()).select_from(ContestParticipant).where(ContestParticipant.contest_id == contest.id, ContestParticipant.registered_at.is_not(None))
+    )
+    existing = await session.scalar(select(WinnerDraw.id).where(WinnerDraw.contest_id == contest.id))
+    return {
+        "contest_id": contest.id,
+        "contest_title": contest.title,
+        "status": rules.ContestStatus(contest.status).value,
+        "total_participants": int(registered or 0),
+        "eligible_count": len(rows),
+        "min_referrals": contest.min_referrals,
+        "winners_count": contest.winners_count,
+        "can_draw": rules.can_draw(contest.status) and not existing and len(rows) > 0,
+        "existing_draw_id": existing,
+    }
+
+
+@router.get("/contests/{contest_id}/draw-pool", response_model=list[dict])
+async def draw_pool(contest_id: int, session: DbSession, _: AdminUser = require(P.WINNERS_READ), limit: int = Query(default=60, le=200)) -> list[dict]:
+    """Random sample of eligible participants used ONLY for the roulette visuals."""
+    await get_contest_or_404(session, contest_id)
+    rows = (
+        await session.scalars(
+            select(ContestParticipant)
+            .where(ContestParticipant.contest_id == contest_id, ContestParticipant.is_eligible.is_(True))
+            .order_by(func.random()).limit(limit)
+        )
+    ).unique().all()
+    return [{**mini_participant(p), "valid_referrals": p.valid_referrals_count} for p in rows]
+
+
+@router.post("/contests/{contest_id}/draws", response_model=DrawOut, status_code=status.HTTP_201_CREATED)
+async def start_draw(contest_id: int, data: DrawIn, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
+    await log_action(session, "draw.started", admin_id=admin.id, entity_type="contest", entity_id=contest_id,
+                     details={"winners_count": data.winners_count}, ip_address=client_ip(request))
+    await session.commit()
+    try:
+        draw = await draw_service.run_draw(session, contest_id, admin.id, data.winners_count, client_ip(request))
+    except draw_service.DrawConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Bu konkurs uchun g'oliblar allaqachon aniqlangan (draw #{exc.args[0]})") from exc
+    except draw_service.DrawRejected as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE))
+
+
+@router.get("/contests/{contest_id}/draws", response_model=list[DrawOut])
+async def list_draws(contest_id: int, session: DbSession, admin: AdminUser = require(P.WINNERS_READ)) -> list[DrawOut]:
+    rows = (await session.scalars(select(WinnerDraw).where(WinnerDraw.contest_id == contest_id).order_by(WinnerDraw.id.desc()))).unique().all()
+    return [draw_out(d, show_phone=can(admin, P.PARTICIPANTS_PHONE)) for d in rows]
+
+
+async def _get_draw(session, draw_id: int) -> WinnerDraw:
+    draw = await session.get(WinnerDraw, draw_id)
+    if draw is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Natija topilmadi")
+    return draw
+
+
+@router.get("/draws/{draw_id}", response_model=DrawOut)
+async def get_draw(draw_id: int, session: DbSession, admin: AdminUser = require(P.WINNERS_READ)) -> DrawOut:
+    return draw_out(await _get_draw(session, draw_id), show_phone=can(admin, P.PARTICIPANTS_PHONE))
+
+
+@router.post("/draws/{draw_id}/confirm", response_model=DrawOut)
+async def confirm(draw_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
+    draw = await draw_service.confirm_draw(session, await _get_draw(session, draw_id), admin.id, client_ip(request))
+    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE))
+
+
+@router.get("/draws/{draw_id}/verify", response_model=dict)
+async def verify(draw_id: int, session: DbSession, _: AdminUser = require(P.WINNERS_READ)) -> dict:
+    return draw_service.verify_draw(await _get_draw(session, draw_id))
+
+
+@router.get("/draws/{draw_id}/export")
+async def export_winners(
+    draw_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.EXPORT), format: Literal["csv", "pdf"] = "csv"
+) -> Response:
+    draw = await _get_draw(session, draw_id)
+    contest = await get_contest_or_404(session, draw.contest_id)
+    out = draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE))
+    winners = [
+        {**w.model_dump(), "full_name": w.full_name or w.first_name, "username": f"@{w.username}" if w.username else ""}
+        for w in out.winners
+    ]
+    await log_action(session, "draw.exported", admin_id=admin.id, entity_type="draw", entity_id=draw.id, details={"format": format}, ip_address=client_ip(request))
+    await session.commit()
+    if format == "pdf":
+        body = export_service.winners_pdf(contest.title, out.model_dump(), winners, contest.timezone)
+        return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="winners_draw_{draw.id}.pdf"'})
+    body = export_service.rows_to_csv(export_service.WINNER_COLUMNS, winners)
+    return Response(body, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="winners_draw_{draw.id}.csv"'})

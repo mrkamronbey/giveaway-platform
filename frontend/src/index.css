@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  ::selection { background: rgba(99, 102, 241, 0.25); }
+  * { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.4) transparent; }
+  input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
+}

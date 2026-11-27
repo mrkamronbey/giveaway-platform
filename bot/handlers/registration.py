@@ -1,0 +1,111 @@
+"""Free-text and contact input: full name, phone and reply-keyboard menu buttons."""
+from __future__ import annotations
+
+from aiogram import Bot, F, Router
+from aiogram.types import Message, ReplyKeyboardRemove
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import StepName
+from app.services import referral_service as rs
+from bot.context import make_ctx
+from bot.handlers.flow import accepts, current_state, finish_registration, not_accepting_key, results_text, route_step
+from bot.keyboards.builders import contact_keyboard, invite_keyboard, main_menu_keyboard
+
+router = Router(name="registration")
+router.message.filter(F.chat.type == "private")
+
+_ERROR_KEYS = {
+    "invalid_phone": "invalid_phone",
+    "foreign_contact": "foreign_contact",
+    "phone_taken": "phone_taken",
+    "invalid_full_name": "invalid_full_name",
+}
+
+
+async def _handle_phone(message: Message, bot: Bot, session: AsyncSession, raw: str, from_contact: bool, contact_user_id: int | None) -> None:
+    user, contest, participant = await current_state(session, message.from_user.id)
+    if not participant:
+        await message.answer((await make_ctx(session, contest, None, user)).t("not_registered"))
+        return
+    ctx = await make_ctx(session, contest, participant, user)
+    if StepName(participant.step) != StepName.PHONE:
+        await route_step(message, session, contest, participant, user)
+        return
+    try:
+        result = await rs.set_phone(
+            session, participant, contest, raw, from_contact=from_contact,
+            contact_user_id=contact_user_id, sender_telegram_id=message.from_user.id,
+        )
+    except rs.RegistrationError as exc:
+        # nothing is committed: the middleware closes the session → implicit rollback
+        if exc.code == "contest_not_accepting":
+            await message.answer(ctx.t(not_accepting_key(contest)), reply_markup=ReplyKeyboardRemove())
+        else:
+            await message.answer(ctx.t(_ERROR_KEYS.get(exc.code, "invalid_phone")), reply_markup=contact_keyboard(ctx))
+        return
+    await session.commit()
+    if result.newly_registered:
+        await finish_registration(message, bot, session, contest, participant, user, result.notifications)
+    else:
+        await route_step(message, session, contest, participant, user)
+
+
+@router.message(F.contact)
+async def on_contact(message: Message, bot: Bot, session: AsyncSession) -> None:
+    contact = message.contact
+    await _handle_phone(message, bot, session, contact.phone_number, True, contact.user_id)
+
+
+@router.message(F.text & ~F.text.startswith("/"))
+async def on_text(message: Message, bot: Bot, session: AsyncSession) -> None:
+    user, contest, participant = await current_state(session, message.from_user.id)
+    if not participant or not contest:
+        await message.answer((await make_ctx(session, contest, None, user)).t("not_registered"))
+        return
+    ctx = await make_ctx(session, contest, participant, user)
+    text = (message.text or "").strip()
+
+    if participant.registered_at is not None:
+        if text == ctx.raw("button_my_results"):
+            body, ctx = await results_text(session, contest, participant, user)
+            await message.answer(body, reply_markup=invite_keyboard(ctx, contest.id))
+        elif text == ctx.raw("button_my_link"):
+            await message.answer(ctx.t("my_link"), reply_markup=invite_keyboard(ctx, contest.id))
+        elif text == ctx.raw("button_rules"):
+            from bot.handlers.menu import cmd_rules
+
+            await cmd_rules(message, session)
+        elif StepName(participant.step) == StepName.SUBSCRIBE or not participant.is_subscribed:
+            await route_step(message, session, contest, participant, user)
+        else:
+            await message.answer(ctx.t("use_buttons"), reply_markup=main_menu_keyboard(ctx))
+        return
+
+    if participant.is_blocked:
+        await message.answer(ctx.t("blocked"))
+        return
+    if not accepts(contest):
+        await message.answer(ctx.t(not_accepting_key(contest)))
+        return
+
+    step = StepName(participant.step)
+    if step == StepName.FULL_NAME:
+        try:
+            await rs.set_full_name(session, participant, text)
+        except rs.RegistrationError:
+            await message.answer(ctx.t("invalid_full_name"))
+            return
+        await session.commit()
+        ctx = await make_ctx(session, contest, participant, user)
+        await message.answer(ctx.t("ask_phone"), reply_markup=contact_keyboard(ctx))
+    elif step == StepName.PHONE:
+        await _handle_phone(message, bot, session, text, False, None)
+    else:
+        await route_step(message, session, contest, participant, user)
+
+
+@router.message()
+async def fallback(message: Message, session: AsyncSession) -> None:
+    user, contest, participant = await current_state(session, message.from_user.id)
+    ctx = await make_ctx(session, contest, participant, user)
+    await message.answer(ctx.t("use_buttons"))
