@@ -230,9 +230,9 @@ def upgrade() -> None:
     op.create_table(
         "system_settings",
         sa.Column("key", sa.String(100), primary_key=True),
-        sa.Column("value", sa.JSON()),
+        sa.Column("value", sa.JSON(), nullable=False),  # Python None is stored as JSON null
         sa.Column("description", sa.String(255)),
-        sa.Column("updated_at", TS, server_default=sa.func.now()),
+        sa.Column("updated_at", TS, server_default=sa.func.now(), nullable=False),
     )
 
     op.create_table(

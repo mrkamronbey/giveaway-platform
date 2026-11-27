@@ -265,11 +265,27 @@ async def join_contest(
 # ----------------------------------------------------------- counting / status
 
 
+def _lock_participant(participant_id: int):
+    """SELECT ... FOR NO KEY UPDATE on one participant row.
+
+    NO KEY UPDATE (not FOR UPDATE): we only change non-key columns, and a plain
+    FOR UPDATE conflicts with the FOR KEY SHARE lock PostgreSQL takes on the
+    inviter row whenever another transaction inserts a referral pointing at
+    it, which deadlocks concurrent registrations. Locks of this kind still
+    serialise each other, so recounts stay exact. ``populate_existing``
+    refreshes an already-loaded instance with the locked row's current values.
+    """
+    return (
+        select(ContestParticipant)
+        .where(ContestParticipant.id == participant_id)
+        .with_for_update(of=ContestParticipant, key_share=True)
+        .execution_options(populate_existing=True)
+    )
+
+
 async def recalculate_participant(session: AsyncSession, participant_id: int, contest: Contest) -> ContestParticipant:
     """Recompute derived counters + eligibility from referral rows (row-locked)."""
-    participant = await session.scalar(
-        select(ContestParticipant).where(ContestParticipant.id == participant_id).with_for_update(of=ContestParticipant)
-    )
+    participant = await session.scalar(_lock_participant(participant_id))
     if participant is None:  # pragma: no cover
         raise LookupError(participant_id)
     counts = dict(
@@ -318,7 +334,12 @@ async def sync_referral_of(
     """Bring the referral where ``invited`` is the invitee in line with its state."""
     if rules.referrals_frozen(contest.status, contest.freeze_on_end):
         return []
-    referral = await session.scalar(select(Referral).where(Referral.invited_id == invited.id).with_for_update())
+    referral = await session.scalar(
+        select(Referral)
+        .where(Referral.invited_id == invited.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
     if referral is None:
         return []
     invited_user = await session.get(User, invited.user_id)
@@ -466,9 +487,7 @@ async def complete_registration(
     session: AsyncSession, participant: ContestParticipant, contest: Contest
 ) -> RegistrationResult:
     """Idempotent: a second call never double-counts a referral."""
-    locked = await session.scalar(
-        select(ContestParticipant).where(ContestParticipant.id == participant.id).with_for_update(of=ContestParticipant)
-    )
+    locked = await session.scalar(_lock_participant(participant.id))
     assert locked is not None
     if locked.registered_at is not None:
         return RegistrationResult(newly_registered=False)
