@@ -6,7 +6,7 @@ import logging
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import Message, ReplyKeyboardRemove
+from aiogram.types import InaccessibleMessage, Message, ReplyKeyboardRemove
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +48,7 @@ def not_accepting_key(contest: Contest) -> str:
     return "no_active_contest"
 
 
-async def send_welcome(message: Message, ctx: Ctx, contest: Contest, channels) -> None:
+async def send_welcome(message: Message | InaccessibleMessage, ctx: Ctx, contest: Contest, channels) -> None:
     kb = channels_keyboard(ctx, channels, contest.id)
     text = ctx.t("welcome")
     base = get_settings().PUBLIC_BASE_URL.rstrip("/")
@@ -61,7 +61,7 @@ async def send_welcome(message: Message, ctx: Ctx, contest: Contest, channels) -
     await message.answer(text, reply_markup=kb)
 
 
-async def route_step(message: Message, session: AsyncSession, contest: Contest, participant: ContestParticipant, user: User) -> None:
+async def route_step(message: Message | InaccessibleMessage, session: AsyncSession, contest: Contest, participant: ContestParticipant, user: User) -> None:
     """Send whatever the participant has to do next."""
     ctx = await make_ctx(session, contest, participant, user)
     step = StepName(participant.step)

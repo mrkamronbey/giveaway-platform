@@ -3,7 +3,7 @@ from __future__ import annotations
 import secrets
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import func, select
 
 from app.api.deps import DbSession, client_ip, get_contest_or_404, paginate_params, require
@@ -117,7 +117,7 @@ async def update_contest(
     return await _with_counts(session, contest)
 
 
-@router.delete("/{contest_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{contest_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None, response_class=Response)
 async def archive_contest(contest_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.CONTESTS_WRITE)) -> None:
     contest = await get_contest_or_404(session, contest_id)
     if contest.status in (ContestStatus.ACTIVE, ContestStatus.PAUSED):

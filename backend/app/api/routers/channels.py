@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 
 from app.api.deps import DbSession, client_ip, get_contest_or_404, require
@@ -70,7 +70,7 @@ async def update_channel(
     return channel
 
 
-@router.delete("/channels/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/channels/{channel_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None, response_class=Response)
 async def delete_channel(channel_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.CHANNELS_WRITE)) -> None:
     channel = await _get_channel(session, channel_id)
     channel.deleted_at = now_utc()

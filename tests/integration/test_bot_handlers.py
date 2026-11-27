@@ -1,0 +1,310 @@
+"""Bot handlers driven through a real aiogram Dispatcher.
+
+Telegram is replaced by an in-memory ``BaseSession`` that records every API
+method the handlers call. aiogram still builds and validates each method
+object, applies routers, filters and middlewares exactly like in production.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from itertools import count
+
+import pytest
+
+pytest.importorskip("aiogram")
+
+from aiogram import Bot  # noqa: E402
+from aiogram.client.default import DefaultBotProperties  # noqa: E402
+from aiogram.client.session.base import BaseSession  # noqa: E402
+from aiogram.enums import ParseMode  # noqa: E402
+from aiogram.methods import (  # noqa: E402
+    AnswerCallbackQuery,
+    EditMessageReplyMarkup,
+    EditMessageText,
+    GetChatMember,
+    SendMessage,
+    SendPhoto,
+    SetChatMenuButton,
+)
+from aiogram.types import (  # noqa: E402
+    CallbackQuery,
+    Chat,
+    ChatMemberLeft,
+    ChatMemberMember,
+    ChatMemberUpdated,
+    Contact,
+    InaccessibleMessage,
+    InlineKeyboardMarkup,
+    Message,
+    ReplyKeyboardMarkup,
+    Update,
+)
+from aiogram.types import User as TgUser  # noqa: E402
+
+import bot.main as bot_main  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
+from app.core.database import SessionLocal  # noqa: E402
+from app.models import ContestParticipant, Referral, ReferralStatus, StepName  # noqa: E402
+from app.services.settings_service import set_setting  # noqa: E402
+from bot.handlers import flow  # noqa: E402
+from bot.middlewares import ThrottlingMiddleware  # noqa: E402
+from tests.integration.conftest import CHATS, create_contest  # noqa: E402
+from tests.integration.test_api import make_admin  # noqa: E402
+
+
+class FakeTelegramSession(BaseSession):
+    """Answers Bot API calls locally and records them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list = []
+        self.members: set[tuple[str, int]] = set()
+        self.aliases: dict[str, str] = {}  # numeric chat id -> "@username"
+        self._ids = count(1000)
+
+    async def close(self) -> None:  # pragma: no cover - nothing to close
+        pass
+
+    async def stream_content(self, *args, **kwargs):  # pragma: no cover - unused
+        yield b""
+
+    def _message(self, chat_id, text=None) -> Message:
+        return Message(
+            message_id=next(self._ids), date=datetime.now(UTC),
+            chat=Chat(id=int(chat_id) if str(chat_id).lstrip("-").isdigit() else 0, type="private"), text=text,
+        )
+
+    async def make_request(self, bot, method, timeout=None):
+        self.calls.append(method)
+        if isinstance(method, GetChatMember):
+            user = TgUser(id=method.user_id, is_bot=False, first_name="x")
+            chat = self.aliases.get(str(method.chat_id), str(method.chat_id))
+            if (chat, method.user_id) in self.members:
+                return ChatMemberMember(user=user)
+            return ChatMemberLeft(user=user)
+        if isinstance(method, SendMessage | EditMessageText):
+            return self._message(method.chat_id, method.text)
+        if isinstance(method, SendPhoto | EditMessageReplyMarkup):
+            return self._message(getattr(method, "chat_id", 0))
+        return True
+
+    # helpers for assertions
+    def sent(self, chat_id: int) -> list[SendMessage]:
+        return [m for m in self.calls if isinstance(m, SendMessage) and m.chat_id == chat_id]
+
+    def last_text(self, chat_id: int) -> str:
+        return self.sent(chat_id)[-1].text
+
+    def clear(self) -> None:
+        self.calls.clear()
+
+
+_DISPATCHER = None
+
+
+def _dispatcher():
+    """aiogram routers are module-level singletons and can be attached only once."""
+    global _DISPATCHER
+    if _DISPATCHER is None:
+        original = bot_main.ThrottlingMiddleware
+        bot_main.ThrottlingMiddleware = lambda rate: ThrottlingMiddleware(0)  # no throttling between scripted updates
+        try:
+            _DISPATCHER = bot_main.build_dispatcher()
+        finally:
+            bot_main.ThrottlingMiddleware = original
+    return _DISPATCHER
+
+
+@pytest.fixture
+def tg():
+    session = FakeTelegramSession()
+    bot = Bot("42:TEST-TOKEN", session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = _dispatcher()
+    _ids = count(1)
+
+    def user(uid: int) -> TgUser:
+        return TgUser(id=uid, is_bot=False, first_name=f"U{uid}", username=f"user{uid}", language_code="uz")
+
+    def message(uid: int, text: str | None = None, contact: Contact | None = None) -> Message:
+        return Message(
+            message_id=next(_ids), date=datetime.now(UTC), chat=Chat(id=uid, type="private"),
+            from_user=user(uid), text=text, contact=contact,
+        )
+
+    class Driver:
+        def __init__(self) -> None:
+            self.session = session
+            self.bot = bot
+
+        async def feed(self, **kw) -> None:
+            await dp.feed_update(bot, Update(update_id=next(_ids), **kw))
+            # wait for the delayed referral_invite follow-up messages
+            if flow._background:
+                await asyncio.gather(*list(flow._background))
+
+        async def text(self, uid: int, text: str) -> None:
+            await self.feed(message=message(uid, text))
+
+        async def contact(self, uid: int, phone: str, owner: int | None = None) -> None:
+            c = Contact(phone_number=phone, first_name="x", user_id=owner if owner is not None else uid)
+            await self.feed(message=message(uid, contact=c))
+
+        async def callback(self, uid: int, data: str, inaccessible: bool = False) -> None:
+            msg = InaccessibleMessage(chat=Chat(id=uid, type="private"), message_id=next(_ids)) if inaccessible else message(uid, "old")
+            cq = CallbackQuery(id=str(next(_ids)), from_user=user(uid), chat_instance="ci", data=data, message=msg)
+            await self.feed(callback_query=cq)
+
+        async def channel_event(self, uid: int, chat: str, joined: bool) -> None:
+            u = user(uid)
+            session.aliases["-1000000000001"] = chat
+            old, new = (ChatMemberLeft(user=u), ChatMemberMember(user=u)) if joined else (ChatMemberMember(user=u), ChatMemberLeft(user=u))
+            ev = ChatMemberUpdated(
+                chat=Chat(id=-1000000000001, type="channel", username=chat.lstrip("@")), from_user=u,
+                date=datetime.now(UTC), old_chat_member=old, new_chat_member=new,
+            )
+            await self.feed(chat_member=ev)
+
+        def subscribe(self, uid: int) -> None:
+            for chat in CHATS:
+                session.members.add((chat, uid))
+
+    return Driver()
+
+
+async def _participant(tg_id: int) -> ContestParticipant:
+    from sqlalchemy import select
+
+    from app.models import User
+
+    async with SessionLocal() as s:
+        return await s.scalar(select(ContestParticipant).join(User).where(User.telegram_id == tg_id))
+
+
+async def test_full_registration_flow_and_referrals(tg):
+    async with SessionLocal() as s:
+        await set_setting(s, "registration_followup_delay", 0)
+        await s.commit()
+    c = await create_contest(min_referrals=1)
+
+    # /start → welcome with one button per channel + "check subscription"
+    await tg.text(1, "/start")
+    welcome = tg.session.sent(1)[-1]
+    assert "Assalomu alaykum, U1" in welcome.text and "Test konkurs" in welcome.text
+    kb = welcome.reply_markup
+    assert isinstance(kb, InlineKeyboardMarkup)
+    assert [b[0].url for b in kb.inline_keyboard[:2]] == ["https://t.me/chan_one", "https://t.me/chan_two"]
+    assert kb.inline_keyboard[0][0].text == "➕ Kanal 1"
+    assert kb.inline_keyboard[-1][0].callback_data == f"chk:{c.id}"
+
+    # not subscribed yet → the message is edited with the missing channels
+    tg.session.clear()
+    await tg.callback(1, f"chk:{c.id}")
+    edits = [m for m in tg.session.calls if isinstance(m, EditMessageText)]
+    assert edits and "Kanal 1" in edits[0].text and "Kanal 2" in edits[0].text
+    assert any(isinstance(m, AnswerCallbackQuery) for m in tg.session.calls)
+    assert (await _participant(1)).step == StepName.SUBSCRIBE
+
+    # subscribed → asked for full name
+    tg.subscribe(1)
+    tg.session.clear()
+    await tg.callback(1, f"chk:{c.id}")
+    assert any(isinstance(m, EditMessageReplyMarkup) for m in tg.session.calls)
+    assert "Ism va familiyangizni" in tg.session.last_text(1)
+
+    # invalid then valid name
+    await tg.text(1, "a")
+    assert "ism va familiyangizni to'liq" in tg.session.last_text(1)
+    await tg.text(1, "Alisher Navoiy")
+    ask_phone = tg.session.sent(1)[-1]
+    assert "Telefon raqamingizni" in ask_phone.text
+    assert isinstance(ask_phone.reply_markup, ReplyKeyboardMarkup) and ask_phone.reply_markup.keyboard[0][0].request_contact
+
+    # someone else's contact is rejected; own contact completes registration
+    await tg.contact(1, "+998901112233", owner=999)
+    assert "faqat o'zingizning kontaktingizni" in tg.session.last_text(1)
+    tg.session.clear()
+    await tg.contact(1, "+998901112233")
+    texts = [m.text for m in tg.session.sent(1)]
+    assert len(texts) == 2  # registration_complete + delayed referral_invite
+    inviter = await _participant(1)
+    assert inviter.registered_at is not None and inviter.phone == "+998901112233"
+    assert f"https://t.me/{get_settings().BOT_USERNAME}?start={inviter.referral_code}" in texts[1]
+
+    # friend joins through the referral link: no referral counted until fully registered
+    tg.session.clear()
+    await tg.text(2, f"/start {inviter.referral_code}")
+    assert (await _participant(1)).valid_referrals_count == 0
+    tg.subscribe(2)
+    await tg.callback(2, f"chk:{c.id}")
+    await tg.text(2, "Bobur Mirzo")
+    await tg.text(2, "90 222 33 44")  # typed manually, normalised to E.164
+    assert (await _participant(2)).phone == "+998902223344"
+    inv = await _participant(1)
+    assert inv.valid_referrals_count == 1 and inv.is_eligible
+    to_inviter = [m.text for m in tg.session.sent(1)]
+    assert any("Ajoyib" in t and "<b>1</b>" in t for t in to_inviter)  # referral_added
+    assert any("Tabriklaymiz" in t for t in to_inviter)  # referral_goal_reached (min_referrals=1)
+
+    # menu commands / buttons for a registered user
+    for cmd in ("/status", "/link", "/help", "/rules", "📊 Mening natijam", "🔗 Taklif havolam", "📜 Qoidalar", "salom", "/cancel"):
+        tg.session.clear()
+        await tg.text(1, cmd)
+        assert tg.session.sent(1), f"no reply to {cmd!r}"
+    tg.session.clear()
+    await tg.callback(1, f"res:{c.id}")
+    assert tg.session.sent(1) and isinstance(tg.session.sent(1)[-1].reply_markup, InlineKeyboardMarkup)
+
+    # friend leaves a channel (real-time chat_member update) → referral INACTIVE, both notified
+    tg.session.clear()
+    tg.session.members.discard((CHATS[0], 2))
+    await tg.channel_event(2, CHATS[0], joined=False)
+    async with SessionLocal() as s:
+        from sqlalchemy import select
+
+        ref = await s.scalar(select(Referral))
+        assert ref.status == ReferralStatus.INACTIVE
+    assert (await _participant(1)).valid_referrals_count == 0
+    assert tg.session.sent(1) and tg.session.sent(2)
+
+    # ...and comes back → referral restored
+    tg.session.members.add((CHATS[0], 2))
+    await tg.channel_event(2, CHATS[0], joined=True)
+    assert (await _participant(1)).valid_referrals_count == 1
+
+
+async def test_subscription_check_on_message_older_than_48h(tg):
+    """Telegram sends InaccessibleMessage for old messages: it cannot be edited."""
+    c = await create_contest()
+    await tg.text(3, "/start")
+    tg.session.clear()
+    await tg.callback(3, f"chk:{c.id}", inaccessible=True)  # not subscribed yet
+    assert "Kanal 1" in tg.session.last_text(3)
+    assert not any(isinstance(m, EditMessageText) for m in tg.session.calls)
+    tg.subscribe(3)
+    await tg.callback(3, f"chk:{c.id}", inaccessible=True)
+    assert "Ism va familiyangizni" in tg.session.last_text(3)
+    assert (await _participant(3)).step == StepName.FULL_NAME
+
+
+async def test_start_without_contest_and_unknown_user(tg):
+    await tg.text(5, "/start")
+    assert "faol konkurs mavjud emas" in tg.session.last_text(5)
+    await tg.text(6, "/status")
+    assert tg.session.sent(6)
+    await tg.text(7, "nimadir")
+    assert tg.session.sent(7)
+
+
+async def test_admin_command(tg, monkeypatch):
+    monkeypatch.setattr(get_settings(), "WEBAPP_URL", "https://example.uz/webapp")
+    await make_admin("tgadmin", "admin", telegram_id=77)
+    await tg.text(77, "/admin")
+    reply = tg.session.sent(77)[-1]
+    assert reply.reply_markup.inline_keyboard[0][0].web_app.url == "https://example.uz/webapp"
+    assert any(isinstance(m, SetChatMenuButton) and m.chat_id == 77 for m in tg.session.calls)
+
+    tg.session.clear()
+    await tg.text(78, "/admin")  # not an admin: command is not revealed
+    assert tg.session.sent(78)[-1].reply_markup is None
+    assert not any(isinstance(m, SetChatMenuButton) for m in tg.session.calls)

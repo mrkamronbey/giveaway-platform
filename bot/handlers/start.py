@@ -70,16 +70,17 @@ async def check_subscription(callback: CallbackQuery, session: AsyncSession, bot
     except ValueError:
         await callback.answer()
         return
+    message = callback.message
     user = await load_user(session, callback.from_user.id)
     contest = await session.get(Contest, contest_id)
     participant = await rs.get_participant(session, contest_id, user.id) if user and contest else None
-    if participant is None or contest is None or user is None:
+    if participant is None or contest is None or user is None or message is None:
         await callback.answer("/start", show_alert=True)
         return
     ctx = await make_ctx(session, contest, participant, user)
     if participant.registered_at is None and not accepts(contest):
         await callback.answer()
-        await callback.message.answer(ctx.t(not_accepting_key(contest)))
+        await message.answer(ctx.t(not_accepting_key(contest)))
         return
 
     result = await verify(bot, session, participant, contest, user.telegram_id)
@@ -87,18 +88,23 @@ async def check_subscription(callback: CallbackQuery, session: AsyncSession, bot
         missing = result.missing + result.unverifiable
         text = ctx.t("not_subscribed", missing_channels="\n".join(f"• {c.title}" for c in missing))
         await callback.answer("❗", show_alert=False)
-        try:
-            await callback.message.edit_text(text, reply_markup=channels_keyboard(ctx, missing, contest.id))
-        except TelegramBadRequest:
-            # photo messages / "message is not modified"
-            await callback.message.answer(text, reply_markup=channels_keyboard(ctx, missing, contest.id))
+        kb = channels_keyboard(ctx, missing, contest.id)
+        # Messages older than 48h arrive as InaccessibleMessage (no edit_* methods).
+        if isinstance(message, Message):
+            try:
+                await message.edit_text(text, reply_markup=kb)
+                return
+            except TelegramBadRequest:
+                pass  # photo messages / "message is not modified"
+        await message.answer(text, reply_markup=kb)
         return
 
     await callback.answer(ctx.raw("subscription_ok")[:190])
-    try:
-        await callback.message.edit_reply_markup(reply_markup=None)
-    except TelegramBadRequest:
-        pass
+    if isinstance(message, Message):
+        try:
+            await message.edit_reply_markup(reply_markup=None)
+        except TelegramBadRequest:
+            pass
     if StepName(participant.step) != StepName.DONE:
-        await callback.message.answer(ctx.t("subscription_ok"))
-    await route_step(callback.message, session, contest, participant, user)
+        await message.answer(ctx.t("subscription_ok"))
+    await route_step(message, session, contest, participant, user)

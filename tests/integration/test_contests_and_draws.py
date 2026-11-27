@@ -48,6 +48,12 @@ async def test_membership_monitor_cycle(checker):
     inviter, _ = await register(c.id, 1, checker)
     await register(c.id, 2, checker, code=inviter.participant.referral_code)
     checker.leave(CHATS[0], 2)
+    # Registration has just verified both users; the monitor only re-checks
+    # participants whose last check is older than the configured interval.
+    async with SessionLocal() as s:
+        for p in (await s.scalars(select(ContestParticipant))).all():
+            p.subscription_checked_at = now_utc() - timedelta(hours=2)
+        await s.commit()
     sent: list[tuple[int, str]] = []
 
     async def send(chat_id, text):

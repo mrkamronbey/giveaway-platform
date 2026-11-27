@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
 
@@ -86,7 +86,7 @@ async def upsert_message(data: MessageUpsert, request: Request, session: DbSessi
     return {"id": row.id, "unknown_variables": sorted(unknown_placeholders(data.text))}
 
 
-@router.delete("/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None, response_class=Response)
 async def reset_message(message_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.MESSAGES_WRITE)) -> None:
     row = await session.get(BotMessage, message_id)
     if row is None:
