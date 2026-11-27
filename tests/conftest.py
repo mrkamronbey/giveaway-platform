@@ -30,3 +30,10 @@ os.environ["INITIAL_ADMIN_USERNAME"] = ""
 os.environ["INITIAL_ADMIN_PASSWORD"] = ""
 os.environ["LOGIN_RATE_LIMIT_PER_MINUTE"] = "1000"
 os.environ["RATE_LIMIT_PER_MINUTE"] = "10000"
+
+# Never read a developer's .env from the working directory: Settings uses
+# env_ignore_empty=True, so the blank values above would be ignored and the
+# .env values (real Redis host, INITIAL_ADMIN_*) would win.
+from app.core.config import Settings  # noqa: E402
+
+Settings.model_config["env_file"] = None

@@ -101,7 +101,7 @@ services:
     logging: *logging
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.27-alpine  # >= 1.27.3 required (upstream "resolve" in nginx/*.conf)
     restart: unless-stopped
     logging: *logging
     environment:

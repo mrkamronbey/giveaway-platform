@@ -27,7 +27,8 @@ COPY tests/ /app/tests/
 COPY pytest.ini /app/pytest.ini
 RUN chown -R app:app /app/tests
 USER app
-CMD ["pytest", "-q"]
+# no cache: /app is not writable for the app user
+CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
 # ---- production image (default target)
 FROM base AS runtime

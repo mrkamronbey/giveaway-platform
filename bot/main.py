@@ -46,13 +46,13 @@ async def main() -> None:
         await bootstrap(session)
     bot = Bot(settings.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = build_dispatcher()
-    me = await bot.get_me()
-    if me.username and me.username.lower() != settings.BOT_USERNAME.lower():
-        log.warning("BOT_USERNAME=%s but token belongs to @%s — referral links will be wrong!", settings.BOT_USERNAME, me.username)
-    await bot.set_my_commands(COMMANDS)
-    await bot.delete_webhook(drop_pending_updates=False)
-    log.info("bot @%s started", me.username)
     try:
+        me = await bot.get_me()  # fails fast on an invalid BOT_TOKEN
+        if me.username and me.username.lower() != settings.BOT_USERNAME.lower():
+            log.warning("BOT_USERNAME=%s but token belongs to @%s — referral links will be wrong!", settings.BOT_USERNAME, me.username)
+        await bot.set_my_commands(COMMANDS)
+        await bot.delete_webhook(drop_pending_updates=False)
+        log.info("bot @%s started", me.username)
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         await bot.session.close()
