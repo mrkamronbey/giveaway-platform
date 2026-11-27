@@ -149,3 +149,17 @@ Tiklash: `./scripts/restore.sh backups/db_YYYYMMDD_HHMMSS.dump`. Zaxira nusxalar
 | Referal havolasi boshqa botga olib boradi | `BOT_USERNAME` noto'g'ri. Bot logida ogohlantirish chiqadi. |
 | `api` unhealthy | `docker compose logs api` ni ko'ring; ko'pincha `DATABASE_URL` dagi parol mos kelmagan bo'ladi. |
 | 429 xatolari | `RATE_LIMIT_PER_MINUTE` ni oshiring yoki nginx `limit_req` qiymatlarini moslang. |
+
+## Boshqa saytlar ishlayotgan serverga o'rnatish (host nginx + certbot)
+
+Serverda 80/443 portlarni allaqachon host nginx egallagan bo'lsa, stack'ning o'z nginx/certbot konteynerlari ishlatilmaydi:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build   # nginx → 127.0.0.1:8095
+sudo cp nginx/host-proxy.conf.example /etc/nginx/sites-available/giveaway        # domenni almashtiring
+sudo ln -s /etc/nginx/sites-available/giveaway /etc/nginx/sites-enabled/giveaway
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d giveaway.example.uz --redirect
+```
+
+Keyingi barcha `docker compose` buyruqlarida ham `-f docker-compose.yml -f docker-compose.server.yml` ni qo'shing.

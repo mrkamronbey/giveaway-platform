@@ -1,0 +1,39 @@
+# Host nginx site for docker-compose.server.yml (replace giveaway.example.uz):
+#   sudo cp nginx/host-proxy.conf.example /etc/nginx/sites-available/giveaway
+#   sudo ln -s /etc/nginx/sites-available/giveaway /etc/nginx/sites-enabled/giveaway
+#   sudo nginx -t && sudo systemctl reload nginx
+#   sudo certbot --nginx -d giveaway.example.uz --redirect
+server {
+    listen 80;
+    listen [::]:80;
+    server_name giveaway.example.uz;
+
+    client_max_body_size 6m;
+    server_tokens off;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    # Telegram Web (web.telegram.org) shows Mini Apps in an iframe → allow it explicitly.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; base-uri 'self'; form-action 'self'" always;
+
+    gzip on;
+    gzip_types text/plain text/css application/json application/javascript image/svg+xml;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8095;
+        proxy_buffering off;      # Server-Sent Events (live dashboard)
+        proxy_read_timeout 1h;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8095;
+    }
+}

@@ -1,0 +1,16 @@
+# Shared server that already runs a host nginx + certbot on ports 80/443:
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
+# The stack's nginx listens only on 127.0.0.1:8095; the host nginx terminates
+# TLS for the domain and proxies to it (nginx/host-proxy.conf.example).
+services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:8095:80"
+    volumes: !override
+      - ./nginx/server.conf:/etc/nginx/conf.d/default.conf:ro
+      - media:/srv/media:ro
+    command: !reset []
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/health >/dev/null || exit 1"]
+  certbot:
+    profiles: ["disabled"]   # certificates are managed by the host's certbot
