@@ -12,7 +12,7 @@ from app.api.routers.participants import build_query
 from app.api.serializers import draw_out, mini_participant, participant_out
 from app.core import permissions as P
 from app.models import AdminUser, ContestParticipant, WinnerDraw
-from app.schemas import DrawIn, DrawOut, Page, ParticipantOut
+from app.schemas import DrawIn, DrawOut, NextWinnerIn, Page, ParticipantOut
 from app.services import draw_service, export_service, rules
 from app.services.audit import log_action
 
@@ -54,7 +54,8 @@ async def eligible_summary(contest_id: int, session: DbSession, _: AdminUser = r
     registered = await session.scalar(
         select(func.count()).select_from(ContestParticipant).where(ContestParticipant.contest_id == contest.id, ContestParticipant.registered_at.is_not(None))
     )
-    existing = await session.scalar(select(WinnerDraw.id).where(WinnerDraw.contest_id == contest.id))
+    draw = await session.scalar(select(WinnerDraw).where(WinnerDraw.contest_id == contest.id))
+    limit = draw_service.winners_limit(contest, draw) if draw else min(contest.winners_count, len(rows))
     return {
         "contest_id": contest.id,
         "contest_title": contest.title,
@@ -63,8 +64,10 @@ async def eligible_summary(contest_id: int, session: DbSession, _: AdminUser = r
         "eligible_count": len(rows),
         "min_referrals": contest.min_referrals,
         "winners_count": contest.winners_count,
-        "can_draw": rules.can_draw(contest.status) and not existing and len(rows) > 0,
-        "existing_draw_id": existing,
+        "can_draw": rules.can_draw(contest.status) and draw is None and len(rows) > 0,
+        "existing_draw_id": draw.id if draw else None,
+        "drawn_count": len(draw.winners) if draw else 0,
+        "winners_limit": limit,
     }
 
 
@@ -84,7 +87,8 @@ async def draw_pool(contest_id: int, session: DbSession, _: AdminUser = require(
 
 async def _out(session: AsyncSession, draw: WinnerDraw, admin: AdminUser) -> DrawOut:
     congrats = await draw_service.congratulations(session, draw)
-    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE), congrats=congrats)
+    # The seed decides the next winners too, so nobody sees it until the result is final.
+    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE), show_seed=draw.status == "CONFIRMED", congrats=congrats)
 
 
 @router.post("/contests/{contest_id}/draws", response_model=DrawOut, status_code=status.HTTP_201_CREATED)
@@ -96,6 +100,16 @@ async def start_draw(contest_id: int, data: DrawIn, request: Request, session: D
         draw = await draw_service.run_draw(session, contest_id, admin.id, data.winners_count, client_ip(request))
     except draw_service.DrawConflict as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Bu konkurs uchun g'oliblar allaqachon aniqlangan (draw #{exc.args[0]})") from exc
+    except draw_service.DrawRejected as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return await _out(session, draw, admin)
+
+
+@router.post("/contests/{contest_id}/draws/next", response_model=DrawOut)
+async def next_winner(contest_id: int, data: NextWinnerIn, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
+    """One click, one winner."""
+    try:
+        draw = await draw_service.draw_next(session, contest_id, admin.id, data.position, client_ip(request))
     except draw_service.DrawRejected as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return await _out(session, draw, admin)

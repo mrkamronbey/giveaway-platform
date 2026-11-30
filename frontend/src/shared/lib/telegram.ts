@@ -12,6 +12,8 @@ export interface TelegramWebApp {
   isVersionAtLeast?: (version: string) => boolean;
   isFullscreen?: boolean;
   requestFullscreen?: () => void;
+  enableClosingConfirmation?: () => void;
+  disableClosingConfirmation?: () => void;
   exitFullscreen?: () => void;
   BackButton?: { show: () => void; hide: () => void; onClick: (f: () => void) => void; offClick: (f: () => void) => void };
   HapticFeedback?: { impactOccurred: (style: "light" | "medium" | "heavy") => void; notificationOccurred: (type: "success") => void; selectionChanged: () => void };
@@ -23,12 +25,12 @@ export function getTelegram(): TelegramWebApp | null {
   return tg?.initData ? tg : null;
 }
 
-/** Opens a t.me link inside Telegram, or in a new tab of an ordinary browser. */
+/** Opens a t.me link inside Telegram; an ordinary browser gets a small window, so the panel stays in sight. */
 export function openTelegram(path: string) {
   const url = `https://t.me/${path}`;
   const tg = getTelegram();
   if (tg?.openTelegramLink) tg.openTelegramLink(url);
-  else window.open(url, "_blank", "noopener");
+  else window.open(url, "_blank", "noopener,width=520,height=760");
 }
 
 /** Must be called from a click. Returns the way back. Where it is unsupported (iPhone browsers) nothing happens. */

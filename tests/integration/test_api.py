@@ -204,3 +204,28 @@ async def test_admin_management_guards(client):
 async def test_health(client):
     r = await client.get("/api/health")
     assert r.status_code == 200 and r.json()["database"] == "ok"
+
+
+async def test_next_winner_endpoint(client, checker):
+    await make_admin("boss", "super_admin")
+    await make_admin("mod", "moderator")
+    h = await login(client, "boss")
+    c = await create_contest(min_referrals=0, winners_count=2)
+    for i in range(4):
+        await register(c.id, 400 + i, checker)
+    await finish(c.id)
+    url = f"/api/contests/{c.id}/draws/next"
+    assert (await client.post(url, headers=await login(client, "mod"), json={"position": 1})).status_code == 403
+    assert (await client.post(url, headers=h, json={"position": 0})).status_code == 422
+    s = (await client.get(f"/api/contests/{c.id}/eligible", headers=h)).json()
+    assert (s["drawn_count"], s["winners_limit"], s["can_draw"]) == (0, 2, True)
+    one = (await client.post(url, headers=h, json={"position": 1})).json()
+    assert len(one["winners"]) == 1 and one["winners"][0]["congrats_text"]
+    assert one["seed"] is None and one["status"] == "COMPLETED"  # the seed would reveal the next winner
+    s = (await client.get(f"/api/contests/{c.id}/eligible", headers=h)).json()
+    assert (s["drawn_count"], s["winners_limit"], s["can_draw"], s["existing_draw_id"]) == (1, 2, False, one["id"])
+    two = (await client.post(url, headers=h, json={"position": 2})).json()
+    assert two["winners"][0] == one["winners"][0] and len(two["winners"]) == 2
+    assert (await client.post(url, headers=h, json={"position": 3})).status_code == 400
+    assert (await client.get(f"/api/draws/{one['id']}/verify", headers=h)).json()["valid"] is True
+    assert (await client.post(f"/api/draws/{one['id']}/confirm", headers=h)).json()["seed"]

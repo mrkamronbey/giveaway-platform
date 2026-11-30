@@ -34,6 +34,7 @@
 .ds-wall {
   position: absolute;
   inset: 0;
+  animation: ds-in 0.6s;
   transition: opacity 0.7s, filter 0.7s;
 }
 .ds-reveal .ds-wall {
@@ -145,15 +146,71 @@
   visibility: hidden;
 }
 
-.ds-ribbon {
+.ds-bookmark {
   position: absolute;
   top: 0;
-  left: calc(50% - 11px);
-  width: 22px;
-  background: linear-gradient(90deg, #a32239, var(--ribbon) 35%, #dd4c62 55%, var(--ribbon));
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 14px), 0 100%);
-  transform-origin: 50% 0;
-  transition: height 0.4s cubic-bezier(0.3, 1.5, 0.5, 1);
+  left: calc(50% - 210px);
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  transition: translate 0.5s ease-in;
+}
+.ds-reveal .ds-bookmark {
+  translate: 0 -60%;
+}
+.ds-touch {
+  position: absolute;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+.ds-touch::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border: 2px solid var(--foil);
+  border-radius: 50%;
+  opacity: 0;
+  animation: ds-ring 1s 0.25s ease-out;
+}
+.ds-touch i {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 72px;
+  height: 4px;
+  transform-origin: 0 50%;
+}
+.ds-touch i::before {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, transparent, #ffe9b3);
+  opacity: 0;
+  animation: ds-spark 0.75s ease-out;
+  animation-delay: inherit;
+}
+@keyframes ds-ring {
+  from {
+    opacity: 1;
+    scale: 0.3;
+  }
+  to {
+    opacity: 0;
+    scale: 5;
+  }
+}
+@keyframes ds-spark {
+  from {
+    opacity: 1;
+    translate: 12px 0;
+  }
+  to {
+    opacity: 0;
+    translate: 78px 0;
+  }
 }
 
 /* ---- text and controls */
@@ -166,6 +223,9 @@
   align-items: center;
   gap: 8px;
   padding: calc(var(--safe-top) + 14px) 16px 14px 20px;
+}
+.ds-list .ds-top {
+  background: linear-gradient(var(--plum) 70%, transparent);
 }
 .ds-title {
   flex: 1;
@@ -195,6 +255,43 @@
 .ds-icon:disabled {
   opacity: 0.35;
 }
+.ds-found {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 16px 4px 6px;
+  border: 0;
+  border-radius: 99px;
+  background: rgb(251 244 228 / 12%);
+  color: inherit;
+  font: 600 14px var(--font-sans);
+}
+.ds-found:hover {
+  background: rgb(251 244 228 / 22%);
+}
+.ds-found > span {
+  display: flex;
+}
+.ds-found > span > * + * {
+  margin-left: -10px;
+}
+.ds-found > span > * {
+  box-shadow: 0 0 0 2px #2a1648;
+}
+.ds-ask {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  background: rgb(23 10 43 / 96%);
+  text-align: center;
+}
 .ds-bottom {
   position: absolute;
   inset-inline: 0;
@@ -217,28 +314,6 @@
 .ds-note {
   color: rgb(251 244 228 / 72%);
   font-size: 13px;
-}
-.ds-count {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ds-count > span {
-  margin-right: 6px;
-}
-.ds-count input {
-  width: 64px;
-  height: 44px;
-  border: 0;
-  border-radius: 10px;
-  background: rgb(251 244 228 / 12%);
-  color: inherit;
-  font: 700 20px var(--font-sans);
-  text-align: center;
-  appearance: textfield;
-}
-.ds-count input::-webkit-inner-spin-button {
-  display: none;
 }
 .ds-btn {
   display: inline-flex;
@@ -499,7 +574,7 @@
 }
 
 /* ---- everyone */
-.ds-list {
+.ds-names {
   position: absolute;
   inset: 0;
   display: flex;
@@ -511,12 +586,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.ds-list h2 {
+.ds-names h2 {
   font: 700 clamp(28px, 5vw, 52px) / 1.15 var(--book-font);
   text-align: center;
   text-wrap: balance;
 }
-.ds-list ul {
+.ds-names ul {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
   gap: 12px;
@@ -526,7 +601,7 @@
   padding: 0;
   list-style: none;
 }
-.ds-list li {
+.ds-names li {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
@@ -553,21 +628,22 @@
   font-size: 13px;
   text-overflow: ellipsis;
 }
-.ds-list li .ds-done {
+.ds-names li .ds-done {
   border-color: #b98a2a;
   background: none;
   color: #7a5710;
 }
-.ds-list > .ds-glow {
+.ds-names > .ds-glow {
   position: fixed;
 }
-.ds-list > :not(.ds-glow) {
+.ds-names > :not(.ds-glow) {
   position: relative;
 }
-.ds-list .ds-btn {
+.ds-names .ds-btn {
   flex: none;
 }
 @media (max-width: 759px) {
+  .ds-ready .ds-title,
   .ds-spin .ds-title {
     visibility: hidden;
   }
@@ -586,7 +662,7 @@
     gap: 8px 20px;
     background: rgb(23 10 43 / 88%);
   }
-  .ds-ready .ds-btn {
+  .ds-ready .ds-bottom .ds-btn {
     min-height: 48px;
   }
   .ds-note {
@@ -607,10 +683,10 @@
   }
 }
 @media (max-width: 559px) {
-  .ds-list li {
+  .ds-names li {
     grid-template-columns: auto auto minmax(0, 1fr);
   }
-  .ds-list li .ds-congrats {
+  .ds-names li .ds-congrats {
     grid-column: 1 / -1;
   }
   .ds-actions,
@@ -625,5 +701,12 @@
   .ds-actions .ds-btn {
     padding-inline: 10px;
     font-size: 15px;
+  }
+}
+@media (max-width: 559px) {
+  .ds-names > .ds-actions,
+  .ds-ask .ds-actions {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

@@ -167,6 +167,8 @@ export interface EligibleSummary {
   winners_count: number;
   can_draw: boolean;
   existing_draw_id: number | null;
+  drawn_count: number;
+  winners_limit: number;
 }
 
 export interface Summary {

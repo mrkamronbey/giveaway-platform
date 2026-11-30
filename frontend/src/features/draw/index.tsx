@@ -1,15 +1,17 @@
 import { App, Button, Skeleton } from "antd";
 import { Sparkles, Trophy } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useCan } from "@/entities/session";
 import { api } from "@/shared/api/client";
 import { errorText, queryClient, useGet } from "@/shared/api/query";
 import type { Draw, EligibleSummary, MiniParticipant } from "@/shared/api/types";
 import { fmtNum } from "@/shared/lib/format";
+import { usePreferences } from "@/shared/lib/preferences";
 import { unlockSound } from "@/shared/lib/sound";
 import { enterFullscreen } from "@/shared/lib/telegram";
 import { ErrorState, Panel } from "@/shared/ui";
 import { Results } from "./Results";
+import type { StageProps } from "./stage";
 
 const load = () => import("./stage");
 const Stage = lazy(() => load().then((m) => ({ default: m.Stage })));
@@ -19,21 +21,18 @@ export function DrawStage({ contestId }: { contestId: number }) {
   const { message } = App.useApp();
   const { data: s, error, refetch } = useGet<EligibleSummary>(`/contests/${contestId}/eligible`);
   const stored = useGet<Draw>(s?.existing_draw_id ? `/draws/${s.existing_draw_id}` : null);
-  const [show, setShow] = useState<{ pool: MiniParticipant[]; draw?: Draw } | null>(null);
+  const [show, setShow] = useState<Pick<StageProps, "pool" | "stored" | "replay" | "from"> | null>(null);
   const [opening, setOpening] = useState(false);
   const leave = useRef<() => void>(() => undefined);
 
-  if (error && !s) return <ErrorState error={error} onRetry={() => void refetch()} />;
-  if (!s) return <Skeleton active paragraph={{ rows: 8 }} />;
-
-  const open = async (draw?: Draw) => {
+  const open = async (replay: boolean, draw?: Draw, from?: StageProps["from"]) => {
     // Full screen and sound are allowed only right after the click.
     leave.current = enterFullscreen();
     unlockSound();
     setOpening(true);
     try {
       const [pool] = await Promise.all([api.get<MiniParticipant[]>(`/contests/${contestId}/draw-pool`, { limit: 80 }), load()]);
-      setShow({ pool, draw });
+      setShow({ pool, stored: draw, replay, from });
     } catch (e) {
       leave.current();
       void message.error(errorText(e), 5);
@@ -41,6 +40,21 @@ export function DrawStage({ contestId }: { contestId: number }) {
       setOpening(false);
     }
   };
+
+  // The page was closed or reloaded during a show: go on from the same place.
+  const draw = stored.data;
+  useEffect(() => {
+    const was = usePreferences.getState().show;
+    if (!was || !draw || show || opening || was.contestId !== contestId || draw.contest_id !== contestId) return;
+    const fits = was.phase === "ready" ? was.index <= draw.winners.length : was.index < draw.winners.length;
+    if (!fits || Date.now() - was.at > 6 * 3600_000) usePreferences.getState().set({ show: null });
+    else void open(was.replay, draw, { index: was.index, phase: was.phase });
+    // Runs once per loaded result; opening the stage itself must not restart it.
+  }, [draw?.id, contestId]);
+
+  if (error && !s) return <ErrorState error={error} onRetry={() => void refetch()} />;
+  if (!s) return <Skeleton active paragraph={{ rows: 8 }} />;
+
   const close = () => {
     leave.current();
     setShow(null);
@@ -49,14 +63,14 @@ export function DrawStage({ contestId }: { contestId: number }) {
 
   let body;
   if (s.existing_draw_id) {
-    body = stored.error ? <ErrorState error={stored.error} onRetry={() => void stored.refetch()} /> : stored.data ? <Results draw={stored.data} replaying={opening} onReplay={() => void open(stored.data)} /> : <Skeleton active paragraph={{ rows: 5 }} />;
+    body = stored.error ? <ErrorState error={stored.error} onRetry={() => void stored.refetch()} /> : stored.data ? <Results draw={stored.data} limit={s.winners_limit} opening={opening} onReplay={() => void open(true, stored.data)} onContinue={() => void open(false, stored.data)} /> : <Skeleton active paragraph={{ rows: 5 }} />;
   } else if (s.can_draw && can("winners.draw")) {
     body = (
       <div className="flex flex-col items-center gap-4 py-6 text-center">
-        <Button type="primary" size="large" className="h-14! px-10! text-base!" icon={<Sparkles size={20} />} loading={opening} onClick={() => void open()}>
+        <Button type="primary" size="large" className="h-14! px-10! text-base!" icon={<Sparkles size={20} />} loading={opening} onClick={() => void open(false)}>
           Sahnani ochish
         </Button>
-        <p className="m-0 max-w-md text-xs text-muted">Butun ekranda ochiladi. G'olib serverda kriptografik xavfsiz tasodifiy usulda tanlanadi, animatsiya natijaga ta'sir qilmaydi.</p>
+        <p className="m-0 max-w-md text-xs text-muted">Butun ekranda ochiladi. G'oliblar bittadan aniqlanadi. Har biri serverda kriptografik xavfsiz tasodifiy usulda tanlanadi, animatsiya natijaga ta'sir qilmaydi.</p>
       </div>
     );
   } else {
@@ -77,18 +91,18 @@ export function DrawStage({ contestId }: { contestId: number }) {
           ["Ishtirokchilar", s.total_participants],
           ["Da'vogarlar", s.eligible_count],
           ["Min. taklif", s.min_referrals],
-          ["G'oliblar", stored.data?.winners_requested ?? Math.min(s.winners_count, s.eligible_count)],
+          ["G'oliblar", s.drawn_count < s.winners_limit && s.drawn_count > 0 ? `${s.drawn_count} / ${s.winners_limit}` : s.winners_limit],
         ].map(([label, value]) => (
           <div key={label} className="rounded-xl bg-subtle px-4 py-2.5">
             <p className="m-0 text-xs text-muted">{label}</p>
-            <p className="m-0 text-xl font-bold text-heading tabular-nums">{fmtNum(Number(value))}</p>
+            <p className="m-0 text-xl font-bold text-heading tabular-nums">{typeof value === "number" ? fmtNum(value) : value}</p>
           </div>
         ))}
       </div>
       {body}
       {show && (
         <Suspense>
-          <Stage summary={s} pool={show.pool} stored={show.draw} onClose={close} />
+          <Stage summary={s} {...show} onClose={close} />
         </Suspense>
       )}
     </Panel>

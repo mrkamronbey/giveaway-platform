@@ -1,9 +1,10 @@
-import { animate, motion, useMotionValue, useSpring, useTransform, useVelocity, type MotionValue } from "motion/react";
+import { animate, motion, useMotionValue, useTransform, useVelocity, type MotionValue } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { thud, tick } from "@/shared/lib/sound";
 import { getTelegram } from "@/shared/lib/telegram";
 import { cx } from "@/shared/ui";
-import { buildRow, lettering, volume } from "./books";
+import { Bookmark } from "./Bookmark";
+import { buildRow, lettering, placeWinner, volume } from "./books";
 
 const TILE = 960;
 
@@ -47,31 +48,36 @@ interface Props {
   /** null: the shelf waits. */
   winner: string | null;
   shelf: number;
+  still: boolean;
   /** The chosen book has left the shelf. */
   taken: boolean;
   onDone: () => void;
 }
 
-export function Shelf({ names, winner, shelf, taken, onDone }: Props) {
-  const [row] = useState(() => buildRow(names, winner, shelf, window.innerWidth));
-  const x = useMotionValue(-row.centers[row.start]!);
-  // The ribbon is dragged along by the books and swings back.
+export function Shelf({ names, winner, shelf, still, taken, onDone }: Props) {
+  const [base] = useState(() => buildRow(names, shelf, window.innerWidth));
+  const row = useMemo(() => (winner === null ? base : placeWinner(base, winner, shelf)), [base, winner, shelf]);
+  const x = useMotionValue(-base.centers[base.start]!);
   const speed = useVelocity(x);
-  const sway = useSpring(useTransform(speed, [-2600, 0, 2600], [-13, 0, 13], { clamp: true }), { stiffness: 130, damping: 9 });
   const [landed, setLanded] = useState(false);
   const done = useRef(onDone);
+  const gone = useRef(taken);
+  const halt = useRef<() => void>(() => undefined);
   useEffect(() => {
     done.current = onDone;
   });
 
   useEffect(() => {
     if (winner === null) {
-      const drift = animate(x, x.get() - 900, { duration: 90, ease: "linear" });
+      if (still) return;
+      const drift = animate(x, x.get() + 150, { duration: 14, ease: "easeInOut", repeat: Infinity, repeatType: "mirror" });
       return () => drift.stop();
     }
+    if (gone.current) return; // the show was restored with the book already open
     const end = -row.centers[row.target]!;
     const nudge = row.books[row.target]!.width * (Math.random() * 0.66 - 0.33);
-    let at = row.start;
+    let at = 0;
+    while (row.centers[at + 1]! <= -x.get()) at++;
     let last = at;
     let ticked = 0;
     let timer = 0;
@@ -86,24 +92,39 @@ export function Shelf({ names, winner, shelf, taken, onDone }: Props) {
       }
       last = at;
     });
-    x.set(-row.centers[row.start]!);
-    let run = animate(x, end + nudge, { duration: 8.2, ease: [0.16, 0.66, 0.06, 1] });
-    void run.then(() => {
-      if (stopped) return;
-      run = animate(x, end, { type: "spring", stiffness: 160, damping: 18 });
-      setLanded(true);
-      thud();
-      getTelegram()?.HapticFeedback?.impactOccurred("heavy");
-      timer = window.setTimeout(() => done.current(), 1050);
-    });
-    return () => {
+    // A run-up backwards, then the flight.
+    let run = animate(x, x.get() + 70, { duration: 0.5, ease: [0.3, 0, 0.4, 1] });
+    void run
+      .then(() => {
+        if (stopped) return;
+        run = animate(x, end + nudge, { duration: 8, ease: [0.3, 0.62, 0.06, 1] });
+        return run;
+      })
+      .then(() => {
+        if (stopped) return;
+        run = animate(x, end, { type: "spring", stiffness: 160, damping: 18 });
+        setLanded(true);
+        thud();
+        getTelegram()?.HapticFeedback?.impactOccurred("heavy");
+        timer = window.setTimeout(() => done.current(), 1500);
+      });
+    return (halt.current = () => {
       stopped = true;
       off();
       run.stop();
       window.clearTimeout(timer);
-    };
-  }, [x, row, winner]);
+    });
+  }, [x, row, winner, still]);
 
+  // Skipped: no more ticking behind the open book.
+  useEffect(() => {
+    gone.current = taken;
+    if (taken) halt.current();
+  }, [taken]);
+
+  // The tassel hangs above the books, sinks for the spin and finally touches the chosen book.
+  const top = shelf / 2 - row.books[row.target]!.height - 20;
+  const tip = landed ? top + 10 : winner !== null ? -shelf / 2 + 2 : -shelf / 2 - 26;
   return (
     <div className="ds-wall" aria-hidden="true">
       <BackRow x={x} speed={0.35} shelf={shelf} className="ds-back-top" />
@@ -127,8 +148,13 @@ export function Shelf({ names, winner, shelf, taken, onDone }: Props) {
         <div className="ds-board" />
       </div>
       <div className="ds-dark" />
-      {winner !== null && (
-        <motion.div className="ds-ribbon" style={{ rotate: sway, height: `calc(50% + ${landed ? shelf / 2 - row.books[row.target]!.height + 4 : 6 - shelf / 2}px)` }} initial={{ y: "-100%" }} animate={{ y: taken ? "-110%" : 0 }} transition={{ type: "spring", stiffness: 120, damping: 14 }} />
+      <Bookmark speed={speed} tip={tip} still={still} />
+      {landed && !taken && (
+        <div className="ds-touch" style={{ top: `calc(50% + ${top + 4}px)` }}>
+          {Array.from({ length: 14 }, (_, i) => (
+            <i key={i} style={{ rotate: `${i * (360 / 14)}deg`, animationDelay: `${0.25 + (i % 3) * 0.06}s` }} />
+          ))}
+        </div>
       )}
     </div>
   );

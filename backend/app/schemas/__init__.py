@@ -320,6 +320,10 @@ class DrawIn(BaseModel):
     winners_count: int | None = Field(default=None, ge=1, le=1000)
 
 
+class NextWinnerIn(BaseModel):
+    position: int = Field(ge=1, le=1000)
+
+
 class WinnerOut(BaseModel):
     position: int
     participant_id: int

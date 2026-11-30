@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router";
 import { useSession } from "@/entities/session";
 import { errorText } from "@/shared/api/query";
+import { usePreferences } from "@/shared/lib/preferences";
 import { getTelegram } from "@/shared/lib/telegram";
 import { Loading } from "@/shared/ui";
 
@@ -22,7 +23,9 @@ export default function WebApp() {
     loginWithTelegram(initData).catch((e: unknown) => setError(errorText(e)));
   }, [loading, admin, initData, loginWithTelegram]);
 
-  if (admin) return <Navigate to="/" replace />;
+  // A draw that was on the screen when the app closed goes on from the same place.
+  const show = usePreferences.getState().show;
+  if (admin) return <Navigate to={show && Date.now() - show.at < 6 * 3600_000 ? "/winners" : "/"} replace />;
   if (!initData) return <Result status="403" title="Kirish mumkin emas" subTitle="Bu sahifa faqat Telegram ichida ochiladi: botga /start yuboring." />;
   if (!error) return <Loading />;
   return (

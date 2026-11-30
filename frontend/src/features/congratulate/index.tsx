@@ -5,7 +5,7 @@ import { useAction } from "@/shared/api/query";
 import type { Winner } from "@/shared/api/types";
 import { displayName } from "@/shared/lib/format";
 import { usePreferences } from "@/shared/lib/preferences";
-import { getTelegram, openTelegram } from "@/shared/lib/telegram";
+import { openTelegram } from "@/shared/lib/telegram";
 
 /**
  * Opens the winner's chat with the congratulation already typed; the admin presses send.
@@ -23,10 +23,7 @@ export function useCongratulate(drawId: number, winner: Winner) {
   const bot = useAction(() => api.post<{ detail: string }>(`/participants/${winner.participant_id}/contact`, { text: winner.congrats_text }), {
     success: (r) => r.detail,
     refresh: false,
-    onSuccess: () => {
-      mark();
-      setTimeout(() => getTelegram()?.close?.(), 900); // back to the chat where the link is
-    },
+    onSuccess: mark, // the panel stays open: the next winners are still to be congratulated
   });
   const byBot = () => bot.mutate(undefined);
   const open = () => {

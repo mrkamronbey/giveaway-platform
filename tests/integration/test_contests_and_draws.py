@@ -1,6 +1,7 @@
 """Contest automation, membership monitor and server-side winner draws."""
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -136,3 +137,85 @@ async def test_draw_caps_winners_to_eligible_count(checker):
     async with SessionLocal() as s:
         draw = await draw_service.run_draw(s, c.id, admin_id, None)
     assert draw.winners_requested == 3 and len(draw.winners) == 3
+
+
+async def _next(contest_id, position, admin_id):
+    async with SessionLocal() as s:
+        return await draw_service.draw_next(s, contest_id, admin_id, position)
+
+
+async def test_winners_one_by_one(checker):
+    c = await create_contest(min_referrals=0, winners_count=3)
+    for i in range(6):
+        await register(c.id, 10 + i, checker)
+    admin_id = await _admin_id()
+    with pytest.raises(draw_service.DrawRejected):
+        await _next(c.id, 1, admin_id)  # still running
+    await finish(c.id)
+    with pytest.raises(draw_service.DrawRejected):
+        await _next(c.id, 2, admin_id)  # nothing before it
+    seen = []
+    for n in (1, 2, 3):
+        draw = await _next(c.id, n, admin_id)
+        ids = [w.participant_id for w in draw.winners]
+        assert len(ids) == n == draw.winners_requested and ids[:-1] == seen  # earlier winners never change
+        assert draw_service.verify_draw(draw)["valid"]
+        again = await _next(c.id, n, admin_id)  # double click
+        assert [w.participant_id for w in again.winners] == ids and again.id == draw.id
+        seen = ids
+    assert len(set(seen)) == 3
+    with pytest.raises(draw_service.DrawRejected):
+        await _next(c.id, 4, admin_id)  # the contest has three prizes
+
+
+async def test_one_by_one_is_frozen_at_the_first_winner_and_closed_by_confirmation(checker):
+    c = await create_contest(min_referrals=0, winners_count=5)
+    for i in range(4):
+        await register(c.id, 10 + i, checker)
+    admin_id = await _admin_id()
+    await finish(c.id)
+    first = await _next(c.id, 1, admin_id)
+    async with SessionLocal() as s:  # a later edit must not shuffle the stored sequence
+        (await s.get(Contest, c.id)).min_referrals = 100
+        await s.commit()
+    with pytest.raises(draw_service.DrawRejected):
+        await _next(c.id, 3, admin_id)  # no skipping
+    second = await _next(c.id, 2, admin_id)
+    assert second.eligible_snapshot == first.eligible_snapshot and second.seed == first.seed
+    async with SessionLocal() as s:
+        draw = await s.get(type(second), second.id)
+        contest = await s.get(Contest, c.id)
+        assert draw_service.winners_limit(contest, draw) == 4  # five prizes, four contenders
+        await draw_service.confirm_draw(s, draw, admin_id)
+        assert draw_service.winners_limit(contest, draw) == 2
+    with pytest.raises(draw_service.DrawRejected):
+        await _next(c.id, 3, admin_id)
+    assert len((await _next(c.id, 2, admin_id)).winners) == 2
+
+
+async def test_one_by_one_refuses_tampered_winners(checker):
+    c = await create_contest(min_referrals=0, winners_count=3)
+    for i in range(5):
+        await register(c.id, 10 + i, checker)
+    admin_id = await _admin_id()
+    await finish(c.id)
+    draw = await _next(c.id, 1, admin_id)
+    async with SessionLocal() as s:
+        w = await s.scalar(select(Winner).where(Winner.draw_id == draw.id))
+        w.participant_id = next(i for i in draw.eligible_snapshot if i != w.participant_id)
+        await s.commit()
+    with pytest.raises(draw_service.DrawRejected):
+        await _next(c.id, 2, admin_id)
+
+
+async def test_simultaneous_clicks_draw_one_winner(checker):
+    c = await create_contest(min_referrals=0, winners_count=3)
+    for i in range(8):
+        await register(c.id, 10 + i, checker)
+    admin_id = await _admin_id()
+    await finish(c.id)
+    for n in (1, 2):
+        draws = await asyncio.gather(*(_next(c.id, n, admin_id) for _ in range(4)))
+        assert len({tuple(w.participant_id for w in d.winners) for d in draws}) == 1
+        async with SessionLocal() as s:
+            assert len((await s.scalars(select(Winner).where(Winner.contest_id == c.id))).all()) == n

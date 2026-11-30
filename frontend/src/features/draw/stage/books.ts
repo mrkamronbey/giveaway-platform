@@ -62,25 +62,30 @@ export interface Row {
   target: number;
 }
 
-/** `winner` (when known) stands at the target place; nothing here decides who wins. */
-export function buildRow(names: string[], winner: string | null, shelf: number, width: number): Row {
-  const half = Math.ceil(width / 2 / (shelf * 0.165)) + 2;
-  const target = half + TRAVEL;
-  const list = fill(names.length ? names : ["?"], target + half + 1);
-  if (winner !== null) {
-    const others = names.filter((n) => n !== winner);
-    if (others.length > 1) {
-      // The winner's own book must not also stand right next to the chosen one.
-      for (let i = target - 3; i <= target + 3; i++) if (list[i] === winner) list[i] = others[i % others.length]!;
-    }
-    list[target] = winner;
-  }
-  const books = list.map((n) => volume(n, shelf));
+const layout = (books: Volume[]) => {
   let x = 0;
-  const centers = books.map((b) => {
+  return books.map((b) => {
     const c = x + b.width / 2;
     x += b.width + 3;
     return c;
   });
-  return { books, centers, start: half, target };
+};
+
+export function buildRow(names: string[], shelf: number, width: number): Row {
+  const half = Math.ceil(width / 2 / (shelf * 0.165)) + 2;
+  // Room on the left for the idle sway and the run-up before the spin.
+  const start = half + Math.ceil(260 / (shelf * 0.165));
+  const target = start + TRAVEL;
+  const books = fill(names.length ? names : ["?"], target + half + 1).map((n) => volume(n, shelf));
+  return { books, centers: layout(books), start, target };
+}
+
+/** Puts the winner's book at the target place, far off screen; nothing here decides who wins. */
+export function placeWinner(row: Row, winner: string, shelf: number): Row {
+  const books = [...row.books];
+  const others = books.filter((b) => b.name !== winner);
+  // The winner's own book must not also stand right next to the chosen one.
+  if (others.length) for (let i = row.target - 3; i <= row.target + 3; i++) if (books[i]!.name === winner) books[i] = others[i % others.length]!;
+  books[row.target] = volume(winner, shelf);
+  return { ...row, books, centers: layout(books) };
 }

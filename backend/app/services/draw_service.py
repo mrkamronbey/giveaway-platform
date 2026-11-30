@@ -116,7 +116,63 @@ async def run_draw(
     return draw
 
 
+def winners_limit(contest: Contest, draw: WinnerDraw) -> int:
+    """How many winners this draw may reach. A confirmed draw is closed."""
+    if draw.status == "CONFIRMED" or not rules.can_draw(contest.status):
+        return len(draw.winners)
+    return max(len(draw.winners), min(contest.winners_count, len(draw.eligible_snapshot)))
+
+
+async def draw_next(session: AsyncSession, contest_id: int, admin_id: int, position: int, ip: str | None = None) -> WinnerDraw:
+    """Draw exactly one winner: number ``position``.
+
+    The first call freezes the contenders and the seed; the later ones continue the
+    same sequence, so the whole draw stays verifiable. Repeating a call (double click,
+    lost response) returns the stored draw instead of drawing again.
+    """
+    contest = await session.scalar(select(Contest).where(Contest.id == contest_id).with_for_update())
+    if contest is None or contest.deleted_at is not None:
+        raise DrawRejected("Konkurs topilmadi")
+    if not rules.can_draw(contest.status):
+        raise DrawRejected("Bu holatdagi konkursda g'olib aniqlab bo'lmaydi")
+    draw = await session.scalar(
+        select(WinnerDraw).where(WinnerDraw.contest_id == contest.id).execution_options(populate_existing=True)
+    )
+    if draw is None:
+        if position != 1:
+            raise DrawRejected("Avval birinchi g'olibni aniqlang")
+        return await run_draw(session, contest_id, admin_id, 1, ip)
+    drawn = len(draw.winners)
+    if position <= drawn:
+        return draw
+    if draw.status == "CONFIRMED":
+        raise DrawRejected("Natija tasdiqlangan, yangi g'olib qo'shib bo'lmaydi")
+    if position != drawn + 1:
+        raise DrawRejected(f"Navbatdagi g'olib: {drawn + 1}-o'rin. Sahifani yangilang")
+    if position > winners_limit(contest, draw):
+        raise DrawRejected("Barcha g'oliblar aniqlangan")
+    picked = draw_algorithm.select_winners(draw.eligible_snapshot, position, draw.seed)
+    if picked[:-1] != [w.participant_id for w in draw.winners]:
+        raise DrawRejected("Saqlangan natija urug'ga mos kelmadi, aniqlash to'xtatildi")
+    pid = picked[-1]
+    valid = await session.scalar(
+        select(func.count()).select_from(Referral).where(Referral.inviter_id == pid, Referral.status == ReferralStatus.VALID)
+    )
+    session.add(Winner(draw_id=draw.id, contest_id=contest.id, participant_id=pid, position=position, valid_referrals_at_draw=int(valid or 0)))
+    draw.winners_requested = position
+    await log_action(
+        session, "draw.winner", admin_id=admin_id, entity_type="contest", entity_id=contest.id,
+        details={"draw_id": draw.id, "position": position, "winner": pid}, ip_address=ip,
+    )
+    await session.commit()
+    await session.refresh(draw, attribute_names=["winners", "initiated_by", "winners_requested", "status"])
+    return draw
+
+
 async def confirm_draw(session: AsyncSession, draw: WinnerDraw, admin_id: int, ip: str | None = None) -> WinnerDraw:
+    # Same lock as drawing: a winner cannot appear while the result is being confirmed.
+    await session.scalar(select(Contest.id).where(Contest.id == draw.contest_id).with_for_update())
+    await session.refresh(draw, attribute_names=["status", "winners"])
     if draw.status == "CONFIRMED":
         return draw
     draw.status = "CONFIRMED"
