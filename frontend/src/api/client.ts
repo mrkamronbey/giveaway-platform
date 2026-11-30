@@ -101,6 +101,32 @@ export async function download(path: string, query: Query | undefined, fallbackN
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export function streamUrl(path: string): string {
-  return `/api${path}${qs({ token: getToken() })}`;
+/**
+ * Server-Sent Events over fetch: unlike EventSource it can send the token in a
+ * header, so the token never ends up in URLs and access logs. Returns a stop function.
+ */
+export function stream(path: string, onData: (event: string, data: string) => void): () => void {
+  const abort = new AbortController();
+  void (async () => {
+    const res = await fetch(`/api${path}`, { headers: { Authorization: `Bearer ${getToken() ?? ""}` }, signal: abort.signal });
+    if (!res.ok || !res.body) return;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      let end: number;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const lines = buffer.slice(0, end).split("\n");
+        buffer = buffer.slice(end + 2);
+        const field = (name: string) => lines.filter((l) => l.startsWith(`${name}: `)).map((l) => l.slice(name.length + 2)).join("\n");
+        onData(field("event"), field("data"));
+      }
+    }
+  })().catch(() => {
+    /* aborted or connection lost: the page keeps its last data */
+  });
+  return () => abort.abort();
 }

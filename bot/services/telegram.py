@@ -7,6 +7,7 @@ import logging
 from aiogram import Bot
 from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import (
+    TelegramAPIError,
     TelegramBadRequest,
     TelegramForbiddenError,
     TelegramNetworkError,
@@ -40,7 +41,7 @@ def make_checker(bot: Bot) -> MembershipChecker:
                     return False
                 log.warning("getChatMember(%s,%s) bad request: %s", chat, user_id, exc)
                 return None
-            except (TelegramForbiddenError, TelegramNetworkError) as exc:
+            except (TelegramAPIError, TelegramNetworkError) as exc:  # 403, 5xx, timeouts
                 log.warning("getChatMember(%s,%s) failed: %s", chat, user_id, exc)
                 return None
         return None

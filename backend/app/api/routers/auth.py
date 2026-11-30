@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.deps import CurrentAdmin, DbSession, client_ip
 from app.api.serializers import admin_out
@@ -30,7 +30,11 @@ def _token_response(admin: AdminUser, method: str) -> TokenOut:
 
 @router.post("/login", response_model=TokenOut)
 async def login(data: LoginIn, request: Request, session: DbSession) -> TokenOut:
-    admin = await session.scalar(select(AdminUser).where(AdminUser.username == data.username.lower()))
+    # Case-insensitive: older versions stored INITIAL_ADMIN_USERNAME as typed.
+    name = data.username.lower()
+    admin = await session.scalar(
+        select(AdminUser).where(func.lower(AdminUser.username) == name).order_by((AdminUser.username == name).desc()).limit(1)
+    )
     ok = verify_password(data.password, admin.password_hash if admin else _DUMMY_HASH)
     if not admin or not ok or not admin.password_hash:
         await log_action(session, "auth.login_failed", details={"username": data.username[:64]}, ip_address=client_ip(request))

@@ -18,6 +18,9 @@ from app.services.referral_service import now_utc, recalculate_contest
 
 router = APIRouter(prefix="/api/contests", tags=["contests"])
 
+# Rules that decide who can win; fixed once the contest is over.
+_DRAW_RULES = {"min_referrals", "require_subscription_for_eligibility", "freeze_on_end", "restore_referrals_on_rejoin"}
+
 _IMAGE_SIGNATURES = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"RIFF": ".webp"}
 
 
@@ -98,7 +101,12 @@ async def get_contest(contest_id: int, session: DbSession, _: AdminUser = requir
 async def update_contest(
     contest_id: int, data: ContestUpdate, request: Request, session: DbSession, admin: AdminUser = require(P.CONTESTS_WRITE)
 ) -> ContestOut:
-    contest = await get_contest_or_404(session, contest_id)
+    # NO KEY UPDATE: serialises with finish/draw without blocking registrations.
+    contest = await session.scalar(
+        select(Contest).where(Contest.id == contest_id, Contest.deleted_at.is_(None)).with_for_update(key_share=True)
+    )
+    if contest is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Konkurs topilmadi")
     old_min = contest.min_referrals
     old_sub_rule = contest.require_subscription_for_eligibility
     try:
@@ -107,13 +115,15 @@ async def update_contest(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     if contest.status in (ContestStatus.ACTIVE, ContestStatus.PAUSED, ContestStatus.SCHEDULED) and contest.end_at and contest.end_at <= now_utc():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Faol konkurs uchun tugash vaqti kelajakda bo'lishi kerak")
+    if contest.status in (ContestStatus.FINISHED, ContestStatus.CANCELLED) and _DRAW_RULES & set(changed):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Yakunlangan konkursda g'oliblik shartlarini o'zgartirib bo'lmaydi")
     await session.flush()
-    if contest.min_referrals != old_min or contest.require_subscription_for_eligibility != old_sub_rule:
-        await recalculate_contest(session, contest)  # eligibility is always derived
     if changed:
         await log_action(session, "contest.updated", admin_id=admin.id, entity_type="contest", entity_id=contest.id,
                          details=changed, ip_address=client_ip(request))
     await session.commit()
+    if contest.min_referrals != old_min or contest.require_subscription_for_eligibility != old_sub_rule:
+        await recalculate_contest(session, contest)  # eligibility is always derived
     return await _with_counts(session, contest)
 
 

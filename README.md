@@ -46,7 +46,7 @@ Barcha Python servislar bitta `app` paketini (modellar, servislar, biznes qoidal
 
 ## 2. Imkoniyatlar
 
-**Bot (o'zbek tilida, barcha matnlar paneldan tahrirlanadi):** `/start` (referal deep-link `?start=CODE`), majburiy kanallar va «Obunani tekshirish», ism-familiya tekshiruvi, telefon (kontakt tugmasi yoki qo'lda kiritish, E.164 formatga keltirish, boshqa odamning kontakti rad etiladi), tabrik xabari va 2–3 soniyadan keyin taklif havolasi, «📨 Do'stingizga yuborish» (Telegram share URL), «📊 Mening natijam», `/help /status /link /rules /cancel`, admin uchun `/admin` (Web App tugmasi).
+**Bot (o'zbek tilida, barcha matnlar paneldan tahrirlanadi):** `/start` (referal deep-link `?start=CODE`), majburiy kanallar va «Obunani tekshirish», ism-familiya tekshiruvi, telefon (faqat kontakt tugmasi orqali, qo'lda kiritish qabul qilinmaydi, E.164 formatga keltirish, boshqa odamning kontakti rad etiladi), tabrik xabari va 2–3 soniyadan keyin taklif havolasi, «📨 Do'stingizga yuborish» (Telegram share URL), «🏆 Umumiy reyting», «📊 Mening natijam», «📜 Qoidalar», «ℹ️ Yordam» tugmalari (`/start` dan boshqa buyruq yo'q), admin uchun `/start` da Web App tugmasi.
 
 **Referal xavfsizligi:** o'zini taklif qilish, takroriy referal, sikl, allaqachon ro'yxatdan o'tgan foydalanuvchini keyinroq biriktirish va ro'yxatdan o'tmagan taklif qiluvchi taqiqlanadi. Referal kod formati tekshiriladi. Ro'yxatdan o'tish idempotent. Telefon raqami konkurs ichida yagona (sozlanadi). Barcha holat o'zgarishlari auditga yoziladi.
 
@@ -60,6 +60,7 @@ Barcha Python servislar bitta `app` paketini (modellar, servislar, biznes qoidal
 
 ```bash
 cp .env.example .env
+# CHANGE_ME qolgan SECRET_KEY, BOT_TOKEN va admin paroli qabul qilinmaydi.
 # .env da kamida BOT_TOKEN, BOT_USERNAME, SECRET_KEY, parollarni to'ldiring.
 # DATABASE_URL va REDIS_URL dagi parollar POSTGRES_PASSWORD / REDIS_PASSWORD bilan bir xil bo'lsin.
 docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
@@ -146,7 +147,7 @@ Barchasi `.env.example` faylida izohlari bilan berilgan. Eng muhimlari:
 2. **CLI orqali:** `./scripts/create-admin.sh boss 123456789 super_admin` (parol interaktiv so'raladi).
 3. **Paneldan:** «Adminlar» bo'limi (faqat Super Admin uchun).
 
-Web App orqali kirish uchun adminning **Telegram ID** si to'ldirilgan bo'lishi kerak. Keyin botga `/admin` yuboriladi.
+Web App orqali kirish uchun adminning **Telegram ID** si to'ldirilgan bo'lishi kerak. Keyin admin botga `/start` yuborsa, panelga kirish tugmasi chiqadi (referal havola orqali kirsa, oddiy ishtirokchi oqimi ochiladi).
 
 | Rol | Huquqlar |
 |---|---|
@@ -169,4 +170,4 @@ Web App orqali kirish uchun adminning **Telegram ID** si to'ldirilgan bo'lishi k
 * **Telegram API cheklovi:** `getChatMember` uchun amalda sekundiga taxminan 30 so'rov. 100 000 ishtirokchi va 3 kanalda to'liq aylanish `MEMBERSHIP_CHECK_RPS=20` bilan taxminan 4 soat oladi. Shuning uchun botni har bir kanalga **admin** qiling: `chat_member` yangilanishlari chiqishlarni darhol yetkazadi, periodik tekshiruv esa zaxira vazifasini bajaradi.
 * Yopiq kanal uchun `chat_id` (−100…) va taklif havolasini kiriting. Bot admin bo'lgach, paneldagi «Tekshirish» tugmasi `chat_id` ni avtomatik aniqlaydi.
 * Bot standart holatda **polling** rejimida ishlaydi (VPS uchun eng ishonchli variant). Webhook kerak bo'lmaydi.
-* Bitta konkursda faqat bitta g'olib tanlovi o'tkaziladi. Natija o'zgarmaydi: bu manipulyatsiyaga qarshi atayin qo'yilgan cheklov.
+* Bitta konkursda faqat bitta g'olib tanlovi o'tkaziladi. Tanlov faqat yakunlangan konkursda ishlaydi va yakunlangach g'oliblik shartlarini o'zgartirib bo'lmaydi. Natija o'zgarmaydi: bu manipulyatsiyaga qarshi atayin qo'yilgan cheklov.

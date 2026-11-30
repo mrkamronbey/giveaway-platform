@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, not_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -395,6 +395,8 @@ async def check_membership(
 async def apply_subscription_state(
     session: AsyncSession, participant: ContestParticipant, contest: Contest, subscribed: bool, reason: str
 ) -> list[Notification]:
+    # Lock + refresh: the caller may have waited on Telegram since loading the row.
+    await session.scalar(_lock_participant(participant.id))
     participant.subscription_checked_at = now_utc()
     if rules.referrals_frozen(contest.status, contest.freeze_on_end):
         return []
@@ -425,11 +427,13 @@ async def verify_subscription(
 ) -> SubscriptionResult:
     channels = await get_active_channels(session, contest.id)
     missing, unverifiable = await check_membership(channels, telegram_id, checker)
-    # Unverifiable channels (bot lacks rights) are treated as missing for the user,
-    # but logged so the admin can fix permissions.
     if unverifiable:
         log.warning("cannot verify membership for channels %s", [c.id for c in unverifiable])
-    subscribed = not missing and not unverifiable
+        if not missing:
+            # An API error proves nothing: keep the last known state. Someone never
+            # verified stays unsubscribed, a subscribed user is not penalised.
+            return SubscriptionResult(participant.is_subscribed, missing, unverifiable)
+    subscribed = not missing
     notes = await apply_subscription_state(session, participant, contest, subscribed, reason)
     return SubscriptionResult(subscribed, missing, unverifiable, notes)
 
@@ -450,6 +454,15 @@ async def set_full_name(session: AsyncSession, participant: ContestParticipant, 
     return name
 
 
+async def _lock_phone(session: AsyncSession, contest_id: int, phone: str) -> None:
+    """Serialise registrations with the same phone until the transaction ends.
+
+    Uniqueness is a per-contest option, so a plain unique constraint cannot express it.
+    """
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"phone:{contest_id}:{phone}", 0))))
+
+
 async def set_phone(
     session: AsyncSession,
     participant: ContestParticipant,
@@ -462,13 +475,19 @@ async def set_phone(
 ) -> RegistrationResult:
     if participant.step != StepName.PHONE:
         raise RegistrationError("wrong_step")
-    if from_contact and contact_user_id != sender_telegram_id and not contest.allow_foreign_contact:
+    # Typed numbers are unverified: only a shared Telegram contact is accepted.
+    if not from_contact:
+        raise RegistrationError("contact_required")
+    if contact_user_id != sender_telegram_id and not contest.allow_foreign_contact:
         raise RegistrationError("foreign_contact")
+    # Telegram contacts are always international, usually without the leading "+".
+    international = "+" + raw.strip().lstrip("+")
     try:
-        phone = normalize_phone(raw, get_settings().DEFAULT_COUNTRY_CODE).e164
+        phone = normalize_phone(international, get_settings().DEFAULT_COUNTRY_CODE).e164
     except PhoneValidationError as exc:
         raise RegistrationError("invalid_phone") from exc
     if contest.unique_phone:
+        await _lock_phone(session, contest.id, phone)
         taken = await session.scalar(
             select(ContestParticipant.id).where(
                 ContestParticipant.contest_id == contest.id,
@@ -479,7 +498,7 @@ async def set_phone(
         if taken:
             raise RegistrationError("phone_taken")
     participant.phone = phone
-    participant.phone_from_contact = from_contact and contact_user_id == sender_telegram_id
+    participant.phone_from_contact = contact_user_id == sender_telegram_id
     return await complete_registration(session, participant, contest)
 
 
@@ -495,6 +514,10 @@ async def complete_registration(
         raise RegistrationError("incomplete")
     if not rules.accepts_registrations(contest.status, contest.allow_pre_registration):
         raise RegistrationError("contest_not_accepting")
+    if locked.is_blocked:
+        raise RegistrationError("blocked")
+    if not locked.is_subscribed:
+        raise RegistrationError("not_subscribed")
     locked.registered_at = now_utc()
     locked.step = StepName.DONE
     await session.flush()
@@ -520,23 +543,66 @@ async def set_participant_blocked(
     participant.blocked_reason = reason if blocked else None
     await session.flush()
     notes: list[Notification] = []
-    referral = await session.scalar(select(Referral).where(Referral.invited_id == participant.id))
+    referral = await session.scalar(
+        select(Referral)
+        .where(Referral.invited_id == participant.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
     if referral is not None:
         if blocked:
             if await transition_referral(session, referral, ReferralStatus.REJECTED, "participant_blocked"):
                 await recalculate_participant(session, referral.inviter_id, contest)
         elif referral.status == ReferralStatus.REJECTED and referral.status_reason == "participant_blocked":
-            await transition_referral(session, referral, ReferralStatus.PENDING, "participant_unblocked")
+            # Undo the block exactly: restore the status it replaced (works for paused
+            # and frozen contests too), then sync with the current subscription state.
+            previous = await session.scalar(
+                select(ReferralStatusHistory.old_status)
+                .where(ReferralStatusHistory.referral_id == referral.id, ReferralStatusHistory.reason == "participant_blocked")
+                .order_by(ReferralStatusHistory.id.desc())
+                .limit(1)
+            )
+            validated_at, invalidated_at = referral.validated_at, referral.invalidated_at
+            restored = ReferralStatus(previous or ReferralStatus.PENDING)
+            await transition_referral(session, referral, restored, "participant_unblocked")
+            if restored == ReferralStatus.VALID and validated_at is not None:
+                referral.validated_at = validated_at  # keep the original date in statistics
+            elif restored == ReferralStatus.INACTIVE:
+                referral.invalidated_at = invalidated_at
+            elif restored == ReferralStatus.PENDING:
+                referral.invalidated_at = None
+            await recalculate_participant(session, referral.inviter_id, contest)
             notes = await sync_referral_of(session, participant, contest, "participant_unblocked")
     await recalculate_participant(session, participant.id, contest)
     return notes
 
 
 async def recalculate_contest(session: AsyncSession, contest: Contest) -> int:
-    """Recompute every participant (e.g. after min_referrals changed)."""
-    ids = (await session.scalars(select(ContestParticipant.id).where(ContestParticipant.contest_id == contest.id))).all()
+    """Refresh eligibility of every participant it changed for (e.g. new min_referrals).
+
+    Commits after each row: holding many participant locks at once would
+    deadlock with registrations, which lock the invited row, then the inviter.
+    """
+    cp = ContestParticipant
+    expected = and_(
+        cp.registered_at.is_not(None),
+        cp.is_blocked.is_(False),
+        User.is_blocked.is_(False),
+        cp.valid_referrals_count >= contest.min_referrals,
+        *([cp.is_subscribed.is_(True)] if contest.require_subscription_for_eligibility else []),
+    )
+    await session.commit()  # publish the new rule before anyone is recounted
+    ids = (
+        await session.scalars(
+            select(cp.id).join(User, User.id == cp.user_id)
+            .where(cp.contest_id == contest.id, or_(and_(expected, cp.is_eligible.is_(False)), and_(not_(expected), cp.is_eligible.is_(True))))
+            .order_by(cp.id)
+        )
+    ).all()
+    await session.commit()
     for pid in ids:
         await recalculate_participant(session, pid, contest)
+        await session.commit()
     return len(ids)
 
 

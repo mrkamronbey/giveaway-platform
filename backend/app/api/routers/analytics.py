@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
-from app.api.deps import DbSession, get_contest_or_404, require
+from app.api.deps import DbSession, can, get_contest_or_404, require
 from app.core import permissions as P
 from app.core.database import SessionLocal
 from app.models import AdminUser, Contest, ContestParticipant, ContestStatus
@@ -48,13 +48,22 @@ async def eligibility(contest_id: int, session: DbSession, _: AdminUser = requir
 
 
 @router.get("/contests/{contest_id}/analytics/stream")
-async def stream(contest_id: int, request: Request, session: DbSession, _: AdminUser = require(P.STATS_READ)) -> StreamingResponse:
+async def stream(contest_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.STATS_READ)) -> StreamingResponse:
     """Server-Sent Events: pushes the summary every 5 seconds for live dashboards."""
     await get_contest_or_404(session, contest_id)
+    admin_id, token_version = admin.id, admin.token_version
+    await session.close()  # do not hold a pooled connection while streaming
 
     async def events():
         while not await request.is_disconnected():
             async with SessionLocal() as s:
+                # The stream outlives the request check: stop when access is revoked.
+                current = await s.get(AdminUser, admin_id)
+                if (
+                    current is None or not current.is_active or current.token_version != token_version
+                    or not can(current, P.STATS_READ)
+                ):
+                    break
                 contest = await s.get(Contest, contest_id)
                 if contest is None:
                     break

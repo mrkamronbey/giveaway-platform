@@ -13,7 +13,7 @@ from app.services import referral_service as rs
 from app.services.contest_service import ContestError, apply_manual_action, run_status_tick
 from app.services.referral_service import now_utc
 from app.tasks.membership import run_membership_cycle
-from tests.integration.conftest import CHATS, create_contest, register
+from tests.integration.conftest import CHATS, create_contest, finish, register
 
 
 async def test_status_tick_activates_and_finishes():
@@ -66,14 +66,14 @@ async def test_membership_monitor_cycle(checker):
     async with SessionLocal() as s:
         inv = await s.get(ContestParticipant, inviter.participant.id)
         assert inv.valid_referrals_count == 0
-    # API errors never penalise users
+    # API errors never penalise users (user 2 has provably left the other channel)
     checker.broken.add(CHATS[1])
     async with SessionLocal() as s:
         for p in (await s.scalars(select(ContestParticipant))).all():
             p.subscription_checked_at = None
         await s.commit()
     stats = await run_membership_cycle(SessionLocal, checker, send)
-    assert stats["unverifiable"] == 2 and stats["changed"] == 0
+    assert stats["unverifiable"] == 1 and stats["changed"] == 0
 
 
 async def _admin_id() -> int:
@@ -101,6 +101,7 @@ async def test_draw_selects_only_eligible_and_is_final(checker):
         await rs.set_participant_blocked(s, blocked, contest, True, "test")
         await s.commit()
     admin_id = await _admin_id()
+    await finish(c.id)
     async with SessionLocal() as s:
         draw = await draw_service.run_draw(s, c.id, admin_id, None)
     eligible_ids = {p.id for p in inviters[1:]}
@@ -120,6 +121,7 @@ async def test_draw_rejected_without_eligible(checker):
     c = await create_contest(min_referrals=5)
     await register(c.id, 1, checker)
     admin_id = await _admin_id()
+    await finish(c.id)
     async with SessionLocal() as s:
         with pytest.raises(draw_service.DrawRejected):
             await draw_service.run_draw(s, c.id, admin_id, 1)
@@ -130,6 +132,7 @@ async def test_draw_caps_winners_to_eligible_count(checker):
     for i in range(3):
         await register(c.id, 10 + i, checker)
     admin_id = await _admin_id()
+    await finish(c.id)
     async with SessionLocal() as s:
         draw = await draw_service.run_draw(s, c.id, admin_id, None)
     assert draw.winners_requested == 3 and len(draw.winners) == 3

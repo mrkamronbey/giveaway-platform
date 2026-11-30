@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Ban, Copy, Download, FileSpreadsheet, Search, ShieldCheck } from "lucide-react";
 import { api, download } from "../api/client";
 import type { MiniParticipant, Page, Participant, ReferralStatus } from "../api/types";
+import MessageButton from "../components/MessageButton";
 import { Avatar, Badge, Button, Card, EmptyState, ErrorBox, Input, Loading, Modal, PageHeader, Pagination, Select, Table, Td, Th, useDebounced } from "../components/ui";
 import { useAsync, useAuth, useContest, useToast } from "../context/app";
 import { displayName, fmtDate, participantStatusLabel, referralStatusLabel, referralStatusTone } from "../lib/format";
@@ -56,6 +57,7 @@ function ParticipantDetail({ id, tz, onClose, onChanged }: { id: number; tz: str
                 {p.is_eligible && <Badge tone="green">Da'vogar</Badge>}
               </div>
             </div>
+            <MessageButton id={p.id} username={p.username} name={displayName(p)} />
             {can("participants.write") && (
               <Button variant={p.is_blocked ? "secondary" : "danger"} size="sm" loading={busy} onClick={toggleBlock} icon={p.is_blocked ? <ShieldCheck className="h-4 w-4" /> : <Ban className="h-4 w-4" />}>
                 {p.is_blocked ? "Blokdan chiqarish" : "Bloklash"}
@@ -210,6 +212,7 @@ export default function Participants() {
               <thead>
                 <tr>
                   <Th>Ishtirokchi</Th>
+                  <Th>{""}</Th>
                   <Th>Telegram ID</Th>
                   <Th>Telefon</Th>
                   <Th>Ro'yxatdan o'tgan</Th>
@@ -233,6 +236,7 @@ export default function Participants() {
                         </div>
                       </div>
                     </Td>
+                    <Td><MessageButton id={p.id} username={p.username} name={displayName(p)} className="whitespace-nowrap" /></Td>
                     <Td className="tabular-nums text-slate-500">{p.telegram_id}</Td>
                     <Td className="tabular-nums">{p.phone ?? "—"}</Td>
                     <Td className="text-xs text-slate-500">{fmtDate(p.registered_at, contest.timezone)}</Td>

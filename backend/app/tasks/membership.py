@@ -89,7 +89,8 @@ async def run_membership_cycle(
                 participant = await session.get(ContestParticipant, participant_id)
                 if contest is None or participant is None:
                     continue
-                if unverifiable:
+                # A confirmed "left" counts even if another channel cannot be checked.
+                if unverifiable and not missing:
                     # Never penalise users for API errors; retry next cycle.
                     stats["unverifiable"] += 1
                     participant.subscription_checked_at = now_utc()

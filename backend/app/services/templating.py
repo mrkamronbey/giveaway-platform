@@ -31,6 +31,9 @@ SUPPORTED_VARIABLES: dict[str, str] = {
     "starts_in": "Boshlanishigacha qolgan vaqt",
     "missing_channels": "Obuna bo'linmagan kanallar ro'yxati",
     "invited_name": "Taklif qilingan do'stning ismi",
+    "rating_rows": "Reyting qatorlari (faqat reyting xabarida)",
+    "my_rank": "Foydalanuvchining reytingdagi o'rni (faqat reyting xabarida)",
+    "rating_total": "Reytingdagi jami ishtirokchilar (faqat reyting xabarida)",
     "channel_title": "Kanal nomi (kanal tugmasi uchun)",
 }
 

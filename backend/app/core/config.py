@@ -59,6 +59,13 @@ class Settings(BaseSettings):
             raise ValueError("SECRET_KEY must be at least 32 characters")
         return v
 
+    @field_validator("SECRET_KEY", "BOT_TOKEN")
+    @classmethod
+    def _not_placeholder(cls, v: str) -> str:
+        if "CHANGE_ME" in v:
+            raise ValueError("still has the .env.example placeholder, set a real value in .env")
+        return v
+
     @field_validator("BOT_USERNAME")
     @classmethod
     def _strip_at(cls, v: str) -> str:

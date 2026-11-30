@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services.telegram_html import html_error
+
 T = TypeVar("T")
 
 
@@ -134,6 +136,13 @@ class ContestBase(BaseModel):
     @classmethod
     def _tz(cls, v: str | None) -> str | None:
         return _check_tz(v)
+
+    @field_validator("rules_text")
+    @classmethod
+    def _rules_html(cls, v: str | None) -> str | None:
+        if v and (problem := html_error(v)):
+            raise ValueError(problem)
+        return v
 
 
 class ContestCreate(ContestBase):

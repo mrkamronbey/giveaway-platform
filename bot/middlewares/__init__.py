@@ -8,6 +8,7 @@ from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 from app.core.database import SessionLocal
+from bot.middlewares.outgoing import current_session, track_writes
 
 
 class DbSessionMiddleware(BaseMiddleware):
@@ -18,11 +19,15 @@ class DbSessionMiddleware(BaseMiddleware):
     ) -> Any:
         async with SessionLocal() as session:
             data["session"] = session
+            track_writes(session)
+            token = current_session.set(session)
             try:
                 return await handler(event, data)
             except Exception:
                 await session.rollback()
                 raise
+            finally:
+                current_session.reset(token)
 
 
 class ThrottlingMiddleware(BaseMiddleware):

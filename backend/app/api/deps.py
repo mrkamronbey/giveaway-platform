@@ -27,9 +27,6 @@ async def get_current_admin(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> AdminUser:
     token = credentials.credentials if credentials else None
-    # EventSource cannot send headers: allow ?token= only for SSE streams.
-    if token is None and request.url.path.endswith("/stream"):
-        token = request.query_params.get("token")
     if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Avtorizatsiya talab qilinadi", headers={"WWW-Authenticate": "Bearer"})
     settings = get_settings()

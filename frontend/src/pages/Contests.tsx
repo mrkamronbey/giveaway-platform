@@ -120,7 +120,7 @@ function ContestForm({ initial, onClose, onSaved }: { initial: Contest | null; o
           <Field label="Tavsif">
             <Textarea rows={3} value={f.description} onChange={(e) => set("description", e.target.value)} />
           </Field>
-          <Field label="Qoidalar matni (/rules)" hint="Bo'sh bo'lsa standart qoidalar xabari ishlatiladi. O'zgaruvchilar: {minimum_referrals}, {contest_title}…">
+          <Field label="Qoidalar matni" hint="Bo'sh bo'lsa standart qoidalar xabari ishlatiladi. O'zgaruvchilar: {minimum_referrals}, {contest_title}…">
             <Textarea rows={4} value={f.rules_text} onChange={(e) => set("rules_text", e.target.value)} />
           </Field>
           <div className="grid grid-cols-2 gap-3">

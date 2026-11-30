@@ -20,7 +20,7 @@ from app.core.passwords import hash_password  # noqa: E402
 from app.core.telegram_auth import sign_init_data  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import AdminRole, AdminUser  # noqa: E402
-from tests.integration.conftest import create_contest, register  # noqa: E402
+from tests.integration.conftest import create_contest, finish, register  # noqa: E402
 
 PASSWORD = "Str0ng-Password!"
 
@@ -165,6 +165,8 @@ async def test_draw_endpoint(client, checker):
     c = await create_contest(min_referrals=0, winners_count=2)
     for i in range(5):
         await register(c.id, 300 + i, checker)
+    assert (await client.post(f"/api/contests/{c.id}/draws", headers=h, json={})).status_code == 400  # still running
+    await finish(c.id)
     r = await client.post(f"/api/contests/{c.id}/draws", headers=h, json={"winners_count": 2})
     assert r.status_code == 201, r.text
     draw = r.json()

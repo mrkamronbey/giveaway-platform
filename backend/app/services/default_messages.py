@@ -6,8 +6,9 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     "welcome": {
         "title": "Xush kelibsiz xabari (kanallar ro'yxati bilan)",
         "text": (
-            "Assalomu alaykum, {first_name}! 👋\n\n"
-            "<b>{contest_title}</b> konkursimizda qatnashish uchun quyidagi kanallarga obuna bo'ling, "
+            "Assalomu alaykum, {first_name}! 👋\n"
+            "Botimizga xush kelibsiz!\n\n"
+            "<b>{contest_title}</b> loyihasida qatnashish uchun quyidagi kanallarga obuna bo'ling, "
             "so'ng <b>«Obunani tekshirish»</b> tugmasini bosing."
         ),
     },
@@ -17,20 +18,20 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
         "title": "Obuna to'liq emas",
         "text": "❗ Siz hali quyidagi kanallarga obuna bo'lmagansiz:\n\n{missing_channels}\n\nObuna bo'lib, qaytadan tekshiring.",
     },
-    "subscription_ok": {"title": "Obuna tasdiqlandi", "text": "✅ Obuna tasdiqlandi! Endi ro'yxatdan o'tamiz."},
-    "ask_full_name": {"title": "Ism-familiya so'rash", "text": "✍️ Ism va familiyangizni kiriting:"},
+    "subscription_ok": {"title": "Obuna tasdiqlandi", "text": "🎉 Tabriklaymiz! Siz barcha kanallarga obuna bo'ldingiz."},
+    "ask_full_name": {"title": "Ism-familiya so'rash", "text": "✍️ Iltimos, ism va familiyangizni kiriting:"},
     "invalid_full_name": {
         "title": "Ism-familiya noto'g'ri",
         "text": "⚠️ Iltimos, ism va familiyangizni to'liq va faqat harflar bilan kiriting. Masalan: <i>Alisher Navoiy</i>",
     },
     "ask_phone": {
         "title": "Telefon so'rash",
-        "text": "📱 Telefon raqamingizni <b>+998 90 123 45 67</b> formatida kiriting yoki pastdagi tugma orqali ulashing.",
+        "text": "📱 Telefon raqamingizni pastdagi <b>tugma</b> orqali ulashing. Raqamni qo'lda yozish qabul qilinmaydi.",
     },
     "button_share_contact": {"title": "Kontakt ulashish tugmasi", "text": "📱 Kontaktni ulashish"},
     "invalid_phone": {
         "title": "Telefon noto'g'ri",
-        "text": "⚠️ Telefon raqami noto'g'ri. Iltimos, <b>+998901234567</b> formatida kiriting.",
+        "text": "⚠️ Telefon raqami noto'g'ri. Iltimos, o'z kontaktingizni pastdagi tugma orqali qayta ulashing.",
     },
     "foreign_contact": {
         "title": "Boshqa odamning kontakti",
@@ -43,18 +44,45 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     "registration_complete": {
         "title": "Ro'yxatdan o'tish yakunlandi",
         "text": (
-            "🎉 Tabriklaymiz, {full_name}! Siz konkurs ishtirokchisiga aylandingiz!\n\n"
-            "Endi do'stlaringizni taklif qilib, sovrinlar sohibiga aylanish imkoniyatini qo'lga kiriting."
+            "🎉 Tabriklaymiz, {full_name}! Siz muvaffaqiyatli ro'yxatdan o'tdingiz.\n\n"
+            "🏆 G'olib bo'lish imkoniyatiga ega bo'lish uchun quyidagi shartlarni bajaring 👇"
         ),
     },
     "referral_invite": {
-        "title": "Taklif havolasi xabari (2-3 soniyadan keyin)",
+        "title": "Shartlar va taklif havolasi (2-3 soniyadan keyin va «Do'st taklif qilish» tugmasida)",
         "text": (
-            "🏆 G'olib bo'lish imkoniyatiga ega bo'lish uchun kamida <b>{minimum_referrals}</b> ta haqiqiy "
-            "do'stingizni taklif qiling!\n\nSizning taklif havolangiz:\n\n{referral_link}"
+            "🎁 <b>{contest_title}</b>\n\n"
+            "🎯 <b>Asosiy shart:</b> kamida <b>{minimum_referrals} ta</b> do'stingizni taklif qiling.\n\n"
+            "<b>Qanday taklif qilinadi?</b>\n"
+            "1️⃣ Pastdagi «Do'stingizga yuborish» tugmasini bosing yoki havolangizdan nusxa oling.\n"
+            "2️⃣ Do'stingiz havola orqali botga kirib, <b>Start</b> bosadi.\n"
+            "3️⃣ Barcha kanallarga obuna bo'ladi va ro'yxatdan to'liq o'tadi.\n"
+            "4️⃣ Shundan so'ng u sizning hisobingizga <b>+1</b> bo'lib qo'shiladi.\n\n"
+            "<b>Muhim:</b>\n"
+            "• Do'stingiz kanallardan chiqib ketsa, taklif bekor qilinadi.\n"
+            "• O'zingiz ham oxirigacha kanallarga obuna bo'lib turing.\n"
+            "• Shartni bajarganlar orasidan g'oliblar tasodifiy aniqlanadi.\n\n"
+            "📊 Natijangiz: <b>{valid_referrals} / {minimum_referrals}</b>\n\n"
+            "🔗 <b>Sizning taklif havolangiz</b> (nusxa olish uchun ustiga bosing):\n"
+            "<code>{referral_link}</code>"
         ),
     },
+    "button_help": {"title": "Yordam tugmasi", "text": "ℹ️ Yordam"},
+    "button_edit_name": {"title": "Ismni qayta kiritish tugmasi", "text": "⬅️ Ismni o'zgartirish"},
     "button_share": {"title": "Do'stga yuborish tugmasi", "text": "📨 Do'stingizga yuborish"},
+    "button_invite": {"title": "Menyu: do'st taklif qilish", "text": "👥 Do'st taklif qilish"},
+    "button_rating": {"title": "Menyu: umumiy reyting", "text": "🏆 Umumiy reyting"},
+    "rating": {
+        "title": "Umumiy reyting (TOP 20)",
+        "text": (
+            "🏆 <b>Umumiy reyting — TOP 20</b>\n"
+            "Shartni bajargan ishtirokchilar:\n\n"
+            "{rating_rows}\n\n"
+            "📍 Sizning o'rningiz: <b>{my_rank}</b> / {rating_total}\n"
+            "👥 Takliflaringiz: <b>{valid_referrals} / {minimum_referrals}</b>\n"
+            "{eligibility_status}"
+        ),
+    },
     "button_my_results": {"title": "Mening natijam tugmasi", "text": "📊 Mening natijam"},
     "button_my_link": {"title": "Havolam tugmasi", "text": "🔗 Taklif havolam"},
     "button_rules": {"title": "Qoidalar tugmasi", "text": "📜 Qoidalar"},
@@ -77,8 +105,8 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     "eligible_yes": {"title": "Holat: da'vogar", "text": "✅ Siz g'oliblikka da'vogarsiz!"},
     "eligible_no": {"title": "Holat: hali emas", "text": "⏳ Hali g'oliblikka da'vogar emassiz"},
     "my_link": {
-        "title": "Taklif havolasi (/link)",
-        "text": "🔗 Sizning shaxsiy taklif havolangiz:\n\n{referral_link}",
+        "title": "Taklif havolasi (eski menyu tugmasi)",
+        "text": "🔗 Sizning shaxsiy taklif havolangiz:\n\n<code>{referral_link}</code>",
     },
     "referral_added": {
         "title": "Taklif qo'shildi (taklif qiluvchiga)",
@@ -115,15 +143,18 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
         "text": "✅ Siz allaqachon <b>{contest_title}</b> ishtirokchisisiz. Quyidagi menyudan foydalaning.",
     },
     "help": {
-        "title": "Yordam (/help)",
+        "title": "Yordam",
         "text": (
             "ℹ️ <b>Yordam</b>\n\n"
-            "/start — Ro'yxatdan o'tish\n/status — Mening natijam\n/link — Taklif havolam\n"
-            "/rules — Konkurs qoidalari\n/cancel — Joriy qadamni bekor qilish\n/help — Yordam"
+            "1. Kanallarga obuna bo'lib, «Obunani tekshirish» tugmasini bosing.\n"
+            "2. Ism-familiyangizni yozing va kontaktingizni tugma orqali ulashing.\n"
+            "3. «Do'st taklif qilish» tugmasi orqali havolangizni do'stlaringizga yuboring.\n"
+            "4. «Mening natijam» va «Umumiy reyting» tugmalarida natijani kuzating.\n\n"
+            "Tugmalar ko'rinmasa, /start bosing."
         ),
     },
     "rules": {
-        "title": "Qoidalar (/rules) — konkurs qoidalari matni bo'sh bo'lsa",
+        "title": "Qoidalar — konkurs qoidalari matni bo'sh bo'lsa",
         "text": (
             "📜 <b>{contest_title} — qoidalar</b>\n\n"
             "1. Barcha majburiy kanallarga obuna bo'ling.\n"
@@ -132,10 +163,6 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
             "4. Do'stingiz kanallardan chiqsa, taklif bekor qilinadi.\n"
             "5. G'oliblar konkurs yakunida tasodifiy tarzda aniqlanadi."
         ),
-    },
-    "cancelled": {
-        "title": "Bekor qilindi (/cancel)",
-        "text": "↩️ Joriy qadam bekor qilindi. Davom ettirish uchun /start bosing.",
     },
     "not_registered": {
         "title": "Hali ro'yxatdan o'tmagan",
@@ -152,10 +179,10 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
         "text": "🏁 <b>{contest_title}</b> konkursi yakunlandi. Yangi ro'yxatdan o'tish qabul qilinmaydi.",
     },
     "blocked": {"title": "Bloklangan foydalanuvchi", "text": "⛔ Sizning hisobingiz konkursda ishtirok etishdan chetlatilgan."},
-    "use_buttons": {"title": "Noma'lum xabar", "text": "Iltimos, menyudagi tugmalardan foydalaning yoki /help bosing."},
+    "use_buttons": {"title": "Noma'lum xabar", "text": "Iltimos, menyudagi tugmalardan foydalaning. Tugmalar ko'rinmasa, /start bosing."},
     "too_many_requests": {"title": "Juda ko'p so'rov", "text": "⏳ Iltimos, biroz kuting."},
-    "admin_panel": {"title": "Admin panel tugmasi xabari", "text": "🛠 Admin panelni ochish uchun quyidagi tugmani bosing."},
-    "button_admin_panel": {"title": "Admin panel tugmasi", "text": "🛠 Admin panel"},
+    "admin_panel": {"title": "Admin panel tugmasi xabari", "text": "👋 Assalomu alaykum, {first_name}!\n\n🛠 <b>Admin panelga kirish</b> uchun quyidagi tugmani bosing."},
+    "button_admin_panel": {"title": "Admin panel tugmasi", "text": "🛠 Admin panelga kirish"},
 }
 
 

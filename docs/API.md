@@ -29,10 +29,11 @@ Autentifikatsiya: `Authorization: Bearer <JWT>`. Xatolar `{"detail": "..."}` ko'
 | GET | `/api/contests/{id}/referrals` | referrals.read | `status, inviter_id, q` |
 | GET | `/api/contests/{id}/referrals/stats` | referrals.read | Holatlar bo'yicha soni, top taklif qiluvchilar |
 | GET | `/api/referrals/{id}/history` | referrals.read | Holat tarixi |
+| POST | `/api/participants/{id}/contact` | participants.read | Adminning bot chatiga ishtirokchi profili havolasini yuborish |
 | GET | `/api/contests/{id}/eligible` | winners.read | Da'vogarlar soni (draw bilan bir xil so'rov) |
 | GET | `/api/contests/{id}/leaderboard` | winners.read | Reyting |
 | GET | `/api/contests/{id}/draw-pool` | winners.read | Animatsiya uchun tasodifiy namunalar (natijaga ta'sir qilmaydi) |
-| POST | `/api/contests/{id}/draws` | winners.draw | `{winners_count}` → g'oliblarni aniqlash va saqlash (409 — allaqachon o'tkazilgan) |
+| POST | `/api/contests/{id}/draws` | winners.draw | `{winners_count}` → g'oliblarni aniqlash va saqlash (faqat FINISHED konkursda; 409 — allaqachon o'tkazilgan) |
 | GET | `/api/contests/{id}/draws` | winners.read | Tanlovlar |
 | GET | `/api/draws/{id}` | winners.read | Natija |
 | POST | `/api/draws/{id}/confirm` | winners.draw | Tasdiqlash |
@@ -43,7 +44,7 @@ Autentifikatsiya: `Authorization: Bearer <JWT>`. Xatolar `{"detail": "..."}` ko'
 | GET | `/api/contests/{id}/analytics/registrations?days=` | stats.read | Kunlik ro'yxatdan o'tishlar |
 | GET | `/api/contests/{id}/analytics/referrals?days=` | stats.read | Kunlik haqiqiy referallar |
 | GET | `/api/contests/{id}/analytics/eligibility` | stats.read | Taqsimot |
-| GET | `/api/contests/{id}/analytics/stream?token=` | stats.read | SSE: har 5 soniyada summary |
+| GET | `/api/contests/{id}/analytics/stream` | stats.read | SSE: har 5 soniyada summary (token faqat `Authorization` sarlavhasida) |
 | GET | `/api/messages?contest_id=` | contests.read | Bot xabarlari (standart, global, konkursga xos) |
 | PUT | `/api/messages` | messages.write | `{contest_id\|null, key, language, text}` |
 | DELETE | `/api/messages/{id}` | messages.write | Standart matnga qaytarish |

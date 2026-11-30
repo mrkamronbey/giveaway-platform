@@ -15,17 +15,12 @@ from app.core.logging import setup_logging
 from app.services.settings_service import bootstrap
 from bot.handlers import admin, channel_events, menu, registration, start
 from bot.middlewares import DbSessionMiddleware, ThrottlingMiddleware
+from bot.middlewares.outgoing import OutgoingMiddleware
 
 log = logging.getLogger("bot")
 
-COMMANDS = [
-    BotCommand(command="start", description="Boshlash va ro'yxatdan o'tish"),
-    BotCommand(command="status", description="Mening natijam"),
-    BotCommand(command="link", description="Taklif havolam"),
-    BotCommand(command="rules", description="Konkurs qoidalari"),
-    BotCommand(command="help", description="Yordam"),
-    BotCommand(command="cancel", description="Joriy qadamni bekor qilish"),
-]
+# Everything else is done with buttons.
+COMMANDS = [BotCommand(command="start", description="Boshlash")]
 
 
 def build_dispatcher() -> Dispatcher:
@@ -45,6 +40,7 @@ async def main() -> None:
     async with SessionLocal() as session:
         await bootstrap(session)
     bot = Bot(settings.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot.session.middleware(OutgoingMiddleware())
     dp = build_dispatcher()
     try:
         me = await bot.get_me()  # fails fast on an invalid BOT_TOKEN

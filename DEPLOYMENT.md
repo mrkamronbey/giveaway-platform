@@ -106,7 +106,7 @@ So'ng:
 1. `https://DOMAIN` ga kiring va `INITIAL_ADMIN_*` bilan login qiling. Keyin `.env` dan `INITIAL_ADMIN_PASSWORD` ni o'chiring.
 2. **Konkurslar** → yangi konkurs (min. taklif, g'oliblar soni, sanalar) → **Majburiy kanallar** → **Bot xabarlari** (ixtiyoriy) → «Rejalashtirish» yoki «Boshlash».
 3. Botga `/start` yuborib to'liq oqimni sinab ko'ring.
-4. Botga `/admin` yuboring: Telegram ID'si biriktirilgan adminlar uchun Web App tugmasi chiqadi.
+4. Botga `/start` yuboring: Telegram ID'si biriktirilgan adminlar uchun Web App tugmasi chiqadi.
 
 ## 12. Loglarni ko'rish
 

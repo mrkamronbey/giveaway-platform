@@ -100,6 +100,8 @@ class FakeTelegramSession(BaseSession):
         self.calls.clear()
 
 
+MENU = ["👥 Do'st taklif qilish", "🏆 Umumiy reyting", "📊 Mening natijam", "📜 Qoidalar", "ℹ️ Yordam"]
+
 _DISPATCHER = None
 
 
@@ -195,7 +197,7 @@ async def test_full_registration_flow_and_referrals(tg):
     assert isinstance(kb, InlineKeyboardMarkup)
     assert [b[0].url for b in kb.inline_keyboard[:2]] == ["https://t.me/chan_one", "https://t.me/chan_two"]
     assert kb.inline_keyboard[0][0].text == "➕ Kanal 1"
-    assert kb.inline_keyboard[-1][0].callback_data == f"chk:{c.id}"
+    assert kb.inline_keyboard[-2][0].callback_data == f"chk:{c.id}"
 
     # not subscribed yet → the message is edited with the missing channels
     tg.session.clear()
@@ -210,7 +212,8 @@ async def test_full_registration_flow_and_referrals(tg):
     tg.session.clear()
     await tg.callback(1, f"chk:{c.id}")
     assert any(isinstance(m, EditMessageReplyMarkup) for m in tg.session.calls)
-    assert "Ism va familiyangizni" in tg.session.last_text(1)
+    assert "barcha kanallarga obuna bo'ldingiz" in tg.session.sent(1)[-2].text
+    assert "ism va familiyangizni" in tg.session.last_text(1)
 
     # invalid then valid name
     await tg.text(1, "a")
@@ -227,6 +230,11 @@ async def test_full_registration_flow_and_referrals(tg):
     await tg.contact(1, "+998901112233")
     texts = [m.text for m in tg.session.sent(1)]
     assert len(texts) == 2  # registration_complete + delayed referral_invite
+    done, invite = tg.session.sent(1)
+    assert "muvaffaqiyatli ro'yxatdan o'tdingiz" in done.text
+    assert [b.text for row in done.reply_markup.keyboard for b in row] == MENU
+    assert "<b>1 ta</b>" in invite.text and "<code>https://t.me/" in invite.text
+    assert [b.text for row in invite.reply_markup.inline_keyboard for b in row] == ["📨 Do'stingizga yuborish"]
     inviter = await _participant(1)
     assert inviter.registered_at is not None and inviter.phone == "+998901112233"
     assert f"https://t.me/{get_settings().BOT_USERNAME}?start={inviter.referral_code}" in texts[1]
@@ -238,7 +246,14 @@ async def test_full_registration_flow_and_referrals(tg):
     tg.subscribe(2)
     await tg.callback(2, f"chk:{c.id}")
     await tg.text(2, "Bobur Mirzo")
-    await tg.text(2, "90 222 33 44")  # typed manually, normalised to E.164
+    # a typed number is refused and the share-contact button is shown again
+    await tg.text(2, "+998902223344")
+    friend = await _participant(2)
+    assert friend.step == StepName.PHONE and friend.phone is None and friend.registered_at is None
+    again = tg.session.sent(2)[-1]
+    assert "qabul qilinmaydi" in again.text and again.reply_markup.keyboard[0][0].request_contact
+    assert (await _participant(1)).valid_referrals_count == 0
+    await tg.contact(2, "998902223344")  # Telegram sends contacts without "+"
     assert (await _participant(2)).phone == "+998902223344"
     inv = await _participant(1)
     assert inv.valid_referrals_count == 1 and inv.is_eligible
@@ -247,7 +262,7 @@ async def test_full_registration_flow_and_referrals(tg):
     assert any("Tabriklaymiz" in t for t in to_inviter)  # referral_goal_reached (min_referrals=1)
 
     # menu commands / buttons for a registered user
-    for cmd in ("/status", "/link", "/help", "/rules", "📊 Mening natijam", "🔗 Taklif havolam", "📜 Qoidalar", "salom", "/cancel"):
+    for cmd in ("👥 Do'st taklif qilish", "🏆 Umumiy reyting", "📊 Mening natijam", "🔗 Taklif havolam", "📜 Qoidalar", "ℹ️ Yordam", "salom"):
         tg.session.clear()
         await tg.text(1, cmd)
         assert tg.session.sent(1), f"no reply to {cmd!r}"
@@ -283,7 +298,7 @@ async def test_subscription_check_on_message_older_than_48h(tg):
     assert not any(isinstance(m, EditMessageText) for m in tg.session.calls)
     tg.subscribe(3)
     await tg.callback(3, f"chk:{c.id}", inaccessible=True)
-    assert "Ism va familiyangizni" in tg.session.last_text(3)
+    assert "ism va familiyangizni" in tg.session.last_text(3)
     assert (await _participant(3)).step == StepName.FULL_NAME
 
 
@@ -296,15 +311,80 @@ async def test_start_without_contest_and_unknown_user(tg):
     assert tg.session.sent(7)
 
 
-async def test_admin_command(tg, monkeypatch):
+async def test_admin_start_opens_the_panel(tg, monkeypatch):
     monkeypatch.setattr(get_settings(), "WEBAPP_URL", "https://example.uz/webapp")
     await make_admin("tgadmin", "admin", telegram_id=77)
-    await tg.text(77, "/admin")
-    reply = tg.session.sent(77)[-1]
+    await create_contest()
+    await tg.text(77, "/start")
+    (reply,) = tg.session.sent(77)
+    assert "Admin panelga kirish" in reply.text and "U77" in reply.text
     assert reply.reply_markup.inline_keyboard[0][0].web_app.url == "https://example.uz/webapp"
     assert any(isinstance(m, SetChatMenuButton) and m.chat_id == 77 for m in tg.session.calls)
 
+    # an admin can still go through the participant flow with a referral link
     tg.session.clear()
-    await tg.text(78, "/admin")  # not an admin: command is not revealed
-    assert tg.session.sent(78)[-1].reply_markup is None
+    await tg.text(77, "/start AbCdEf2345")
+    assert "Botimizga xush kelibsiz" in tg.session.last_text(77)
+
+    # everybody else gets the normal flow; /admin no longer exists
+    tg.session.clear()
+    await tg.text(78, "/start")
+    assert "Botimizga xush kelibsiz" in tg.session.last_text(78)
+    await tg.text(78, "/admin")
+    assert not any("Admin" in m.text for m in tg.session.sent(78))
     assert not any(isinstance(m, SetChatMenuButton) for m in tg.session.calls)
+
+
+@pytest.mark.parametrize("url", ["", "http://localhost:8080/webapp"])
+async def test_admin_start_explains_a_bad_webapp_url(tg, monkeypatch, url):
+    monkeypatch.setattr(get_settings(), "WEBAPP_URL", url)
+    await make_admin("tgadmin", "admin", telegram_id=77)
+    await tg.text(77, "/start")
+    assert "WEBAPP_URL" in tg.session.last_text(77) and tg.session.sent(77)[-1].reply_markup is None
+
+
+async def test_disabled_admin_is_a_normal_user(tg, monkeypatch):
+    from app.models import AdminUser
+
+    monkeypatch.setattr(get_settings(), "WEBAPP_URL", "https://example.uz/webapp")
+    admin = await make_admin("tgadmin", "admin", telegram_id=77)
+    async with SessionLocal() as s:
+        (await s.get(AdminUser, admin.id)).is_active = False
+        await s.commit()
+    await create_contest()
+    await tg.text(77, "/start")
+    assert "Botimizga xush kelibsiz" in tg.session.last_text(77)
+
+
+async def test_buttons_replace_commands(tg):
+    assert [c.command for c in bot_main.COMMANDS] == ["start"]
+    c = await create_contest()
+    await tg.text(1, "/start")
+    info = tg.session.sent(1)[-1].reply_markup.inline_keyboard[-1]
+    assert [b.callback_data for b in info] == [f"rules:{c.id}", f"help:{c.id}"]
+    for button, expected in zip(info, ("qoidalar", "Yordam"), strict=True):
+        await tg.callback(1, button.callback_data)
+        assert expected in tg.session.last_text(1)
+    await tg.callback(1, f"res:{c.id}")  # not registered: nothing to show
+    assert "Yordam" in tg.session.last_text(1)
+
+    tg.subscribe(1)
+    await tg.callback(1, f"chk:{c.id}")
+    await tg.text(1, "Xato Ism")
+    await tg.text(1, "⬅️ Ismni o'zgartirish")
+    p = await _participant(1)
+    assert p.step == StepName.FULL_NAME and p.full_name is None
+    await tg.text(1, "Alisher Navoiy")
+    await tg.text(1, "/help")  # retired command: the current step is shown again
+    assert tg.session.sent(1)[-1].reply_markup.keyboard[0][0].request_contact
+    await tg.contact(1, "998901112233")
+    assert (await _participant(1)).full_name == "Alisher Navoiy"
+    await tg.text(1, "/status")
+    keyboard = tg.session.sent(1)[-1].reply_markup.keyboard
+    assert [b.text for row in keyboard for b in row] == MENU
+
+
+@pytest.mark.parametrize("data", ["rules:x", "help:", "res:99999999999999999999", "rules:999"])
+async def test_bad_callback_data_is_harmless(tg, data):
+    await tg.callback(1, data)
+    assert not tg.session.sent(1)

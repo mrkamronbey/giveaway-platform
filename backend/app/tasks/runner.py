@@ -22,6 +22,7 @@ from app.core.logging import setup_logging
 from app.services.contest_service import run_status_tick
 from app.services.settings_service import bootstrap
 from app.services.telegram_api import TelegramClient
+from app.services.telegram_rate import BULK_PER_SECOND
 from app.tasks.membership import run_membership_cycle
 
 log = logging.getLogger("app.tasks")
@@ -73,7 +74,7 @@ async def main(mode: str) -> None:
         scheduler.add_job(contest_job, "interval", seconds=settings.CONTEST_TICK_SECONDS, max_instances=1, coalesce=True, id="contest_tick")
         await contest_job()
     elif mode == "worker":
-        client = TelegramClient()
+        client = TelegramClient(cap=BULK_PER_SECOND)
         scheduler.add_job(membership_job, "interval", minutes=1, args=[client], max_instances=1, coalesce=True, id="membership")
     else:
         raise SystemExit(f"unknown mode {mode!r} (use 'scheduler' or 'worker')")

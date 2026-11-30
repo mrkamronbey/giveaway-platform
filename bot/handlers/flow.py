@@ -17,6 +17,7 @@ from app.services import referral_service as rs
 from app.services.settings_service import get_setting
 from bot.context import Ctx, make_ctx
 from bot.keyboards.builders import channels_keyboard, contact_keyboard, invite_keyboard, main_menu_keyboard
+from bot.middlewares.outgoing import current_session
 from bot.services.telegram import make_checker, make_sender
 
 log = logging.getLogger(__name__)
@@ -99,6 +100,7 @@ async def verify(bot: Bot, session: AsyncSession, participant: ContestParticipan
 
 
 async def _followup(bot: Bot, chat_id: int, text: str, markup, delay: float) -> None:
+    current_session.set(None)  # this task outlives the handler's session
     await asyncio.sleep(delay)
     try:
         await bot.send_message(chat_id, text, reply_markup=markup, disable_web_page_preview=True)
@@ -114,7 +116,7 @@ async def finish_registration(message: Message, bot: Bot, session: AsyncSession,
     await message.answer(ctx.t("registration_complete"), reply_markup=main_menu_keyboard(ctx))
     await deliver(bot, session, notes)
     delay = float(await get_setting(session, "registration_followup_delay", get_settings().REGISTRATION_FOLLOWUP_DELAY))
-    task = asyncio.create_task(_followup(bot, message.chat.id, ctx.t("referral_invite"), invite_keyboard(ctx, contest.id), delay))
+    task = asyncio.create_task(_followup(bot, message.chat.id, ctx.t("referral_invite"), invite_keyboard(ctx), delay))
     _background.add(task)
     task.add_done_callback(_background.discard)
 

@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.passwords import hash_password
+from app.core.passwords import hash_password, validate_password_strength
 from app.core.permissions import DEFAULT_ROLES, ROLE_SUPER_ADMIN
 from app.models import AdminRole, AdminUser, SystemSetting
 
@@ -69,10 +69,16 @@ async def _bootstrap(session: AsyncSession) -> None:
     if settings.INITIAL_ADMIN_USERNAME and settings.INITIAL_ADMIN_PASSWORD:
         exists = await session.scalar(select(AdminUser.id).limit(1))
         if not exists:
+            password = settings.INITIAL_ADMIN_PASSWORD
+            problems = validate_password_strength(password)
+            if "CHANGE_ME" in password:
+                problems.append("namunaviy parolni almashtiring")
+            if problems:
+                raise RuntimeError("INITIAL_ADMIN_PASSWORD: " + "; ".join(problems))
             role = await session.scalar(select(AdminRole).where(AdminRole.name == ROLE_SUPER_ADMIN))
             session.add(
                 AdminUser(
-                    username=settings.INITIAL_ADMIN_USERNAME,
+                    username=settings.INITIAL_ADMIN_USERNAME.lower(),
                     full_name="Super Admin",
                     password_hash=hash_password(settings.INITIAL_ADMIN_PASSWORD),
                     telegram_id=settings.INITIAL_ADMIN_TELEGRAM_ID,

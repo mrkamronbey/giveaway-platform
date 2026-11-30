@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
@@ -32,6 +33,8 @@ from app.services import message_service
 from app.services.audit import log_action
 from app.services.default_messages import DEFAULT_MESSAGES
 from app.services.settings_service import DEFAULT_SYSTEM_SETTINGS, set_setting
+from app.services.telegram_api import TelegramAPIError
+from app.services.telegram_html import html_error, is_html_message
 from app.services.templating import SUPPORTED_VARIABLES, render_template, unknown_placeholders
 
 router = APIRouter(prefix="/api", tags=["admin"])
@@ -69,6 +72,8 @@ async def list_messages(session: DbSession, _: AdminUser = require(P.CONTESTS_RE
 async def upsert_message(data: MessageUpsert, request: Request, session: DbSession, admin: AdminUser = require(P.MESSAGES_WRITE)) -> dict:
     if data.key not in DEFAULT_MESSAGES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Noma'lum xabar kaliti")
+    if is_html_message(data.key) and (problem := html_error(data.text)):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, problem)
     if data.contest_id is not None:
         await get_contest_or_404(session, data.contest_id)
     scope = BotMessage.contest_id.is_(None) if data.contest_id is None else BotMessage.contest_id == data.contest_id
@@ -111,6 +116,7 @@ async def preview_message(data: PreviewIn, _: CurrentAdmin) -> dict:
         "eligibility_status": "⏳ Hali g'oliblikka da'vogar emassiz", "contest_title": "Katta konkurs",
         "start_at": "01.12.2026 10:00", "end_at": "31.12.2026 23:59", "starts_in": "2 kun 3 soat",
         "missing_channels": "• Kanal 1\n• Kanal 2", "invited_name": "Bobur Mirzo", "channel_title": "Kanal 1",
+        "rating_rows": "🥇 Alisher Navoiy — 25 ta\n🥈 Bobur Mirzo — 18 ta", "my_rank": 14, "rating_total": 1520,
     }
     return {"rendered": render_template(data.text, sample), "unknown_variables": sorted(unknown_placeholders(data.text))}
 
@@ -283,7 +289,12 @@ async def avatar(telegram_id: int, request: Request, exp: int = 0, sig: str = ""
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
     if missing_marker.exists() and time.time() - missing_marker.stat().st_mtime < day:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No photo")
-    data = await request.app.state.telegram.download_profile_photo(telegram_id)
+    try:
+        data = await request.app.state.telegram.download_profile_photo(telegram_id)
+    except (TelegramAPIError, httpx.HTTPError) as exc:  # temporary: do not remember it as "no photo"
+        if path.exists():
+            return FileResponse(path, media_type="image/jpeg")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Telegram unavailable") from exc
     if not data:
         missing_marker.touch()
         if path.exists():

@@ -138,7 +138,7 @@ def referrals_frozen(status: ContestStatus | str, freeze_on_end: bool) -> bool:
 
 
 def can_draw(status: ContestStatus | str) -> bool:
-    return ContestStatus(status) in (ContestStatus.FINISHED, ContestStatus.ACTIVE, ContestStatus.PAUSED)
+    return ContestStatus(status) == ContestStatus.FINISHED
 
 
 # --------------------------------------------------------------------- eligibility

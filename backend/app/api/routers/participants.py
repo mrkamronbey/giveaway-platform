@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
@@ -11,7 +12,7 @@ from app.api.deps import DbSession, can, client_ip, get_contest_or_404, paginate
 from app.api.serializers import mini_participant, participant_out
 from app.core import permissions as P
 from app.models import AdminUser, Contest, ContestParticipant, Referral, ReferralStatus, User
-from app.schemas import BlockIn, Page, ParticipantOut
+from app.schemas import BlockIn, Message, Page, ParticipantOut
 from app.services import export_service, rules
 from app.services.audit import log_action
 from app.services.referral_service import set_participant_blocked
@@ -28,6 +29,13 @@ SORTS = {
 }
 
 
+def parse_id(term: str) -> int | None:
+    """Search term as a BIGINT id, or None when it is not one."""
+    if not (term.isascii() and term.isdigit()) or len(term) > 18:
+        return None
+    return int(term)
+
+
 def build_query(
     contest: Contest,
     q: str | None,
@@ -37,6 +45,8 @@ def build_query(
     blocked: bool | None,
     date_from: date | None,
     date_to: date | None,
+    *,
+    search_phone: bool,
 ):
     cp = ContestParticipant
     stmt = select(cp).join(User, User.id == cp.user_id).where(cp.contest_id == contest.id)
@@ -49,8 +59,11 @@ def build_query(
             cp.full_name.ilike(f"%{term}%"),
             cp.referral_code == term,
         ]
-        if term.isdigit():
-            conds += [User.telegram_id == int(term), cp.id == int(term), cp.phone.contains(term)]
+        if (number := parse_id(term)) is not None:
+            conds += [User.telegram_id == number, cp.id == number]
+        # Without the phone permission a search would reveal masked digits one by one.
+        if search_phone and term.isascii() and term.isdigit():
+            conds.append(cp.phone.contains(term))
         stmt = stmt.where(or_(*conds))
     if eligible is not None:
         stmt = stmt.where(cp.is_eligible.is_(eligible))
@@ -97,13 +110,13 @@ async def list_participants(
 ) -> Page[ParticipantOut]:
     contest = await get_contest_or_404(session, contest_id)
     page, page_size = paginate_params(page, page_size)
-    stmt = build_query(contest, q, eligible, registered, subscribed, blocked, date_from, date_to)
+    show_phone = can(admin, P.PARTICIPANTS_PHONE)
+    stmt = build_query(contest, q, eligible, registered, subscribed, blocked, date_from, date_to, search_phone=show_phone)
     total = await session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
     col = SORTS[sort]
     ordering = col.desc().nulls_last() if order == "desc" else col.asc().nulls_last()
     rows = (await session.scalars(stmt.order_by(ordering, ContestParticipant.id.desc()).offset((page - 1) * page_size).limit(page_size))).unique().all()
     inv = await invalid_counts(session, [p.id for p in rows])
-    show_phone = can(admin, P.PARTICIPANTS_PHONE)
     return Page(
         items=[participant_out(p, show_phone=show_phone, invalid=inv.get(p.id, 0)) for p in rows],
         total=int(total or 0), page=page, page_size=page_size,
@@ -132,8 +145,8 @@ async def export_participants(
     date_to: date | None = None,
 ) -> Response:
     contest = await get_contest_or_404(session, contest_id)
-    stmt = build_query(contest, q, eligible, registered, subscribed, None, date_from, date_to)
     show_phone = can(admin, P.PARTICIPANTS_PHONE)
+    stmt = build_query(contest, q, eligible, registered, subscribed, None, date_from, date_to, search_phone=show_phone)
     rows = []
     offset = 0
     while True:  # stream from DB in chunks to keep memory bounded
@@ -190,6 +203,30 @@ async def participant_detail(participant_id: int, session: DbSession, admin: Adm
             for r, ip in invited_rows
         ],
     }
+
+
+@router.post("/participants/{participant_id}/contact", response_model=Message)
+async def contact_participant(
+    participant_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.PARTICIPANTS_READ)
+) -> Message:
+    """Send the admin a profile link: users without a username have no t.me link,
+    and Mini Apps cannot open tg://user links themselves."""
+    p = await session.get(ContestParticipant, participant_id)
+    if p is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ishtirokchi topilmadi")
+    if not admin.telegram_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Profilingizga Telegram ID biriktirilmagan («Adminlar» bo'limi)")
+    name = html.escape(p.full_name or p.user.first_name or str(p.user.telegram_id))
+    url = f"tg://user?id={p.user.telegram_id}"
+    text = f'👤 <a href="{url}">{name}</a>\n🆔 <code>{p.user.telegram_id}</code>\n\nXabar yozish uchun ism ustiga bosing.'
+    chat_id = admin.telegram_id
+    await session.close()  # no pooled connection while waiting on Telegram
+    send = request.app.state.telegram.send_message
+    markup = {"inline_keyboard": [[{"text": "✍️ Xabar yozish", "url": url}]]}
+    # Telegram refuses the button for users with restricted privacy; the mention still works.
+    if not (await send(chat_id, text, reply_markup=markup) or await send(chat_id, text)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Havolani yuborib bo'lmadi. Avval botga /start yuboring")
+    return Message(detail="Profil havolasi bot chatiga yuborildi")
 
 
 @router.post("/participants/{participant_id}/block", response_model=ParticipantOut)

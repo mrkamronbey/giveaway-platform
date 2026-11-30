@@ -13,6 +13,7 @@ import { api, download } from "../api/client";
 import type { Draw, EligibleSummary, MiniParticipant, Page, Participant, Winner } from "../api/types";
 import { useAsync, useAuth, useToast } from "../context/app";
 import { displayName } from "../lib/format";
+import MessageButton from "./MessageButton";
 import { Avatar, Badge, Button, Card, EmptyState, Input, Loading, Modal, Pagination, Select, useDebounced } from "./ui";
 
 const CARD_W = 132; // card width + gap (px)
@@ -135,21 +136,21 @@ function WinnerReveal({ winner, total }: { winner: Winner; total: number }) {
 
 function Leaderboard({ contestId }: { contestId: number }) {
   const [q, setQ] = useState("");
-  const [eligible, setEligible] = useState("true");
+  const [eligible, setEligible] = useState("");
   const [page, setPage] = useState(1);
   const dq = useDebounced(q);
   const { data, loading } = useAsync(() => api.get<Page<Participant>>(`/contests/${contestId}/leaderboard`, { q: dq, eligible, page, page_size: 20 }), [contestId, dq, eligible, page]);
   return (
-    <Card title={<span className="flex items-center gap-2"><Users className="h-4 w-4" /> Reyting</span>}>
+    <Card title={<span className="flex items-center gap-2"><Users className="h-4 w-4" /> Ishtirokchilar{data ? ` (${data.total})` : ""}</span>}>
       <div className="mb-4 flex flex-wrap gap-2">
         <div className="relative min-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
           <Input className="pl-9" placeholder="ID, @username yoki ism" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         </div>
         <Select className="w-44" value={eligible} onChange={(e) => { setEligible(e.target.value); setPage(1); }}>
+          <option value="">Hammasi</option>
           <option value="true">Faqat da'vogarlar</option>
           <option value="false">Da'vogar emaslar</option>
-          <option value="">Hammasi</option>
         </Select>
       </div>
       {loading && !data ? (
@@ -162,18 +163,20 @@ function Leaderboard({ contestId }: { contestId: number }) {
             {data.items.map((p, i) => {
               const rank = (page - 1) * 20 + i + 1;
               return (
-                <li key={p.id} className="flex items-center gap-3 py-2.5">
+                <li key={p.id} className="py-3">
+                  <div className="flex items-center gap-3">
                   <span className={`w-7 text-center text-sm font-bold tabular-nums ${rank <= 3 ? "text-amber-500" : "text-slate-400"}`}>{rank}</span>
-                  <Avatar src={p.avatar_url} name={displayName(p)} />
+                  <Avatar src={p.avatar_url} name={displayName(p)} size={44} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{displayName(p)}</p>
-                    <p className="truncate text-xs text-slate-500">
-                      {p.username ? `@${p.username} · ` : ""}
-                      {p.telegram_id}
-                    </p>
+                    <p className="truncate text-xs text-slate-500">{p.username ? `@${p.username}` : "username yo'q"}</p>
+                    <p className="text-xs tabular-nums text-slate-500">ID: {p.telegram_id}</p>
                   </div>
                   <span className="text-sm font-bold tabular-nums text-emerald-600">{p.valid_referrals}</span>
                   {p.is_eligible ? <BadgeCheck className="h-5 w-5 text-emerald-500" /> : <span className="h-5 w-5" />}
+                  <MessageButton id={p.id} username={p.username} name={displayName(p)} className="hidden sm:inline-flex" />
+                  </div>
+                  <MessageButton id={p.id} username={p.username} name={displayName(p)} className="mt-2 w-full sm:hidden" />
                 </li>
               );
             })}
@@ -383,7 +386,7 @@ export default function WinnerSelection({ contestId, compact = false }: { contes
                       ? "G'olib aniqlash uchun ruxsatingiz yo'q."
                       : s.eligible_count === 0
                         ? "Hozircha g'oliblikka da'vogar ishtirokchilar yo'q."
-                        : "Bu holatdagi konkursda g'olib aniqlab bo'lmaydi (faol yoki yakunlangan bo'lishi kerak)."}
+                        : "G'olibni aniqlash uchun avval konkursni yakunlang."}
                   </div>
                 )}
               </motion.div>

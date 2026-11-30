@@ -1,5 +1,5 @@
 /**
- * Telegram Web App entry (/webapp). Opened from the bot's /admin button.
+ * Telegram Web App entry (/webapp). Opened from the bot's /start message for admins.
  * Authentication: Telegram initData → verified on the backend (HMAC + auth_date)
  * → Telegram user ID must belong to an active admin → JWT.
  */
@@ -37,7 +37,7 @@ export default function WebApp() {
     if (tg?.colorScheme && tg.colorScheme !== theme) toggle();
     if (loading || admin) return;
     if (!tg?.initData) {
-      setError("Bu sahifa faqat Telegram ichida (bot orqali /admin) ochiladi.");
+      setError("Bu sahifa faqat Telegram ichida ochiladi: botga /start yuboring.");
       return;
     }
     setAuthing(true);

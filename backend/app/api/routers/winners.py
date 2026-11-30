@@ -30,15 +30,18 @@ async def leaderboard(
 ) -> Page[ParticipantOut]:
     contest = await get_contest_or_404(session, contest_id)
     page, page_size = paginate_params(page, page_size)
-    stmt = build_query(contest, q, eligible, True, None, None, None, None)
+    show_phone = can(admin, P.PARTICIPANTS_PHONE)
+    stmt = build_query(contest, q, eligible, True, None, None, None, None, search_phone=show_phone)
     total = await session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
     rows = (
         await session.scalars(
-            stmt.order_by(ContestParticipant.valid_referrals_count.desc(), ContestParticipant.registered_at.asc())
+            stmt.order_by(
+                ContestParticipant.is_eligible.desc(), ContestParticipant.valid_referrals_count.desc(),
+                ContestParticipant.registered_at.asc(), ContestParticipant.id,
+            )
             .offset((page - 1) * page_size).limit(page_size)
         )
     ).unique().all()
-    show_phone = can(admin, P.PARTICIPANTS_PHONE)
     return Page(items=[participant_out(p, show_phone=show_phone) for p in rows], total=int(total or 0), page=page, page_size=page_size)
 
 

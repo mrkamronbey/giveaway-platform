@@ -91,6 +91,12 @@ async def create_contest(status=ContestStatus.ACTIVE, min_referrals=2, winners_c
         return contest
 
 
+async def finish(contest_id: int) -> None:
+    async with SessionLocal() as s:
+        (await s.get(Contest, contest_id)).status = ContestStatus.FINISHED
+        await s.commit()
+
+
 async def start(contest_id: int | None, tg_id: int, code: str | None = None):
     async with SessionLocal() as s:
         user = await rs.upsert_user(s, telegram_id=tg_id, username=f"user{tg_id}", first_name=f"U{tg_id}", last_name=None, language_code="uz")

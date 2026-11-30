@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from app.core.config import get_settings
+from app.services.telegram_rate import MAX_PER_SECOND, SharedBudget
 
 log = logging.getLogger(__name__)
 
@@ -47,20 +48,23 @@ class RateLimiter:
 
 
 class TelegramClient:
-    def __init__(self, token: str | None = None, rate: float | None = None) -> None:
+    def __init__(self, token: str | None = None, rate: float | None = None, cap: int = MAX_PER_SECOND) -> None:
         settings = get_settings()
         self._token = token or settings.BOT_TOKEN
         self._base = f"{settings.TELEGRAM_API_BASE}/bot{self._token}"
         self._file_base = f"{settings.TELEGRAM_API_BASE}/file/bot{self._token}"
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=10.0))
         self.limiter = RateLimiter(rate if rate is not None else settings.MEMBERSHIP_CHECK_RPS)
+        self.budget = SharedBudget(cap)
 
     async def close(self) -> None:
         await self._client.aclose()
+        await self.budget.close()
 
     async def call(self, method: str, **params: Any) -> Any:
         for attempt in range(4):
             await self.limiter.wait()
+            await self.budget.wait()
             try:
                 resp = await self._client.post(f"{self._base}/{method}", json={k: v for k, v in params.items() if v is not None})
             except httpx.HTTPError as exc:
@@ -116,16 +120,19 @@ class TelegramClient:
             return False
 
     async def download_profile_photo(self, user_id: int) -> bytes | None:
+        """None when the user has no visible photo; raises when Telegram cannot be reached."""
         try:
             photos = await self.call("getUserProfilePhotos", user_id=user_id, limit=1)
-            if not photos.get("total_count"):
+            if not photos.get("total_count") or not photos.get("photos"):
                 return None
             sizes = photos["photos"][0]
             file_id = sorted(sizes, key=lambda s: s.get("width", 0))[min(1, len(sizes) - 1)]["file_id"]
             file_info = await self.call("getFile", file_id=file_id)
-            resp = await self._client.get(f"{self._file_base}/{file_info['file_path']}")
-            resp.raise_for_status()
-            return resp.content
-        except (TelegramAPIError, httpx.HTTPError, KeyError, IndexError) as exc:
-            log.info("profile photo for %s unavailable: %s", user_id, exc)
-            return None
+        except TelegramAPIError as exc:
+            if exc.code in (400, 403):
+                log.info("profile photo for %s unavailable: %s", user_id, exc)
+                return None
+            raise
+        resp = await self._client.get(f"{self._file_base}/{file_info['file_path']}")
+        resp.raise_for_status()
+        return resp.content

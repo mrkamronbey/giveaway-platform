@@ -121,6 +121,8 @@ async def test_every_endpoint_super_admin(client, checker):  # noqa: F811
     assert sum(b["value"] for b in dist) == 5
 
     # ---- winners / draws
+    await ok("DELETE", f"/api/contests/{cid}", 400)  # active contests cannot be archived
+    assert (await ok("POST", f"/api/contests/{cid}/actions/end")).json()["status"] == "FINISHED"
     elig = (await ok("GET", f"/api/contests/{cid}/eligible")).json()
     assert elig["eligible_count"] == 1 and elig["can_draw"] is True and elig["existing_draw_id"] is None
     lb = (await ok("GET", f"/api/contests/{cid}/leaderboard", params={"q": "user", "eligible": "true"})).json()
@@ -187,8 +189,6 @@ async def test_every_endpoint_super_admin(client, checker):  # noqa: F811
     await ok("GET", f"/api/media/avatar/1000?exp={exp}&sig=bad", 403)
 
     # ---- lifecycle end: finish + archive
-    await ok("DELETE", f"/api/contests/{cid}", 400)  # active contests cannot be archived
-    assert (await ok("POST", f"/api/contests/{cid}/actions/end")).json()["status"] == "FINISHED"
     await ok("POST", f"/api/contests/{cid}/actions/nonsense", 400)
     await ok("DELETE", f"/api/contests/{cid}", 204)
     await ok("GET", f"/api/contests/{cid}", 404)

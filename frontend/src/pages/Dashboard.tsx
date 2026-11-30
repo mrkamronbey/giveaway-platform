@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, CheckCircle2, Percent, Share2, Trophy, UserCheck, Users, XCircle } from "lucide-react";
-import { api, streamUrl } from "../api/client";
+import { api, stream } from "../api/client";
 import type { DayPoint, Participant, Page, Summary } from "../api/types";
 import { DonutChart, TrendChart } from "../components/Charts";
 import { Avatar, Badge, Button, Card, EmptyState, Loading, PageHeader, StatCard } from "../components/ui";
@@ -40,18 +40,16 @@ export default function Dashboard() {
 
   // Live updates via Server-Sent Events
   useEffect(() => {
-    if (!cid || typeof EventSource === "undefined") return;
+    if (!cid) return;
     setLive(null);
-    const es = new EventSource(streamUrl(`/contests/${cid}/analytics/stream`));
-    es.addEventListener("summary", (e) => {
+    return stream(`/contests/${cid}/analytics/stream`, (event, data) => {
+      if (event !== "summary") return;
       try {
-        setLive(JSON.parse((e as MessageEvent).data));
+        setLive(JSON.parse(data));
       } catch {
         /* ignore */
       }
     });
-    es.onerror = () => es.close();
-    return () => es.close();
   }, [cid]);
 
   if (!contest) return <NeedContest />;

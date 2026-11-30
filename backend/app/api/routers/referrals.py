@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
 from app.api.deps import DbSession, get_contest_or_404, paginate_params, require
+from app.api.routers.participants import parse_id
 from app.api.serializers import mini_participant
 from app.core import permissions as P
 from app.models import AdminUser, ContestParticipant, Referral, ReferralStatus, ReferralStatusHistory, User
@@ -50,8 +51,8 @@ async def list_referrals(
             inviter_user.username.ilike(f"%{term}%"), invited_user.username.ilike(f"%{term}%"),
             inviter.full_name.ilike(f"%{term}%"), invited.full_name.ilike(f"%{term}%"),
         ]
-        if term.isdigit():
-            conds += [inviter_user.telegram_id == int(term), invited_user.telegram_id == int(term)]
+        if (number := parse_id(term)) is not None:
+            conds += [inviter_user.telegram_id == number, invited_user.telegram_id == number]
         stmt = stmt.where(or_(*conds))
     total = await session.scalar(select(func.count()).select_from(stmt.with_only_columns(Referral.id).subquery()))
     rows = (await session.execute(stmt.order_by(Referral.created_at.desc()).offset((page - 1) * page_size).limit(page_size))).unique().all()

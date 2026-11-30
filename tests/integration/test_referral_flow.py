@@ -197,14 +197,15 @@ async def test_phone_rules(checker):
         await rs.verify_subscription(s, p, contest, 81, checker)
         await rs.set_full_name(s, p, "Bobur Mirzo")
         for raw, kw, code in [
-            ("+998901112233", {"from_contact": False, "contact_user_id": None}, "phone_taken"),
-            ("123", {"from_contact": False, "contact_user_id": None}, "invalid_phone"),
+            ("+998935556677", {"from_contact": False, "contact_user_id": None}, "contact_required"),
+            ("998901112233", {"from_contact": True, "contact_user_id": 81}, "phone_taken"),
+            ("123", {"from_contact": True, "contact_user_id": 81}, "invalid_phone"),
             ("+998935556677", {"from_contact": True, "contact_user_id": 999}, "foreign_contact"),
         ]:
             with pytest.raises(rs.RegistrationError) as exc:
                 await rs.set_phone(s, p, contest, raw, sender_telegram_id=81, **kw)
             assert exc.value.code == code
-        ok = await rs.set_phone(s, p, contest, "90 555 66 77", from_contact=False, contact_user_id=None, sender_telegram_id=81)
+        ok = await rs.set_phone(s, p, contest, "998905556677", from_contact=True, contact_user_id=81, sender_telegram_id=81)
         await s.commit()
         assert ok.newly_registered and p.phone == "+998905556677"
 
@@ -244,7 +245,7 @@ async def test_multiple_contests_are_independent(checker):
         p = await s.get(ContestParticipant, inviter2_join.participant.id)
         await rs.verify_subscription(s, p, contest2, 200, checker)
         await rs.set_full_name(s, p, "Ikkinchi Taklifchi")
-        await rs.set_phone(s, p, contest2, "+998911234567", from_contact=False, contact_user_id=None, sender_telegram_id=200)
+        await rs.set_phone(s, p, contest2, "+998911234567", from_contact=True, contact_user_id=200, sender_telegram_id=200)
         await s.commit()
     j = await start(None, 100, inviter2_join.participant.referral_code)
     assert j.created and j.participant.contest_id == c2.id and j.referral_created
