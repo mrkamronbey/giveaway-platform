@@ -65,7 +65,7 @@ export function Results({ draw }: { draw: Draw }) {
         )}
         <Button icon={<Fingerprint size={16} />} onClick={() => setAudit(true)}>Audit</Button>
       </div>
-      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {draw.winners.map((w) => (
           <div key={w.participant_id} className="rounded-2xl border border-border p-3.5">
             <div className="flex items-center gap-3">
