@@ -227,6 +227,10 @@ class ChannelCreate(ChannelBase):
         return self
 
 
+class ChannelConnect(BaseModel):
+    ref: str = Field(min_length=3, max_length=200)
+
+
 class ChannelUpdate(ChannelBase):
     pass
 

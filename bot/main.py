@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.logging import setup_logging
 from app.services.settings_service import bootstrap
-from bot.handlers import admin, channel_events, menu, registration, start
+from bot.handlers import admin, channel_events, channel_setup, menu, registration, start
 from bot.middlewares import DbSessionMiddleware, ThrottlingMiddleware
 from bot.middlewares.outgoing import OutgoingMiddleware
 
@@ -30,7 +30,7 @@ def build_dispatcher() -> Dispatcher:
     dp.message.middleware(throttle)
     dp.callback_query.middleware(throttle)
     # order matters: specific commands first, catch-all text handlers last
-    dp.include_routers(admin.router, start.router, menu.router, channel_events.router, registration.router)
+    dp.include_routers(admin.router, channel_setup.router, start.router, menu.router, channel_events.router, registration.router)
     return dp
 
 
@@ -52,6 +52,8 @@ async def main() -> None:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         await bot.session.close()
+        if channel_setup._client is not None:
+            await channel_setup._client.close()
 
 
 if __name__ == "__main__":

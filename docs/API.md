@@ -18,6 +18,8 @@ Autentifikatsiya: `Authorization: Bearer <JWT>`. Xatolar `{"detail": "..."}` ko'
 | GET | `/api/contests/{id}/channels` | contests.read | Kanallar |
 | GET | `/api/contests/{id}/channels/active` | contests.read | Faol kanallar |
 | POST | `/api/contests/{id}/channels` | channels.write | Kanal qo'shish |
+| POST | `/api/contests/{id}/channels/connect` | channels.write | `{ref}`: @username yoki havola, qolganini Telegramdan oladi |
+| GET | `/api/contests/{id}/channels/bot-link` | channels.write | Botda kanal qo'shish havolasi |
 | POST | `/api/contests/{id}/channels/reorder` | channels.write | `{ids:[...]}` tartib |
 | PATCH/DELETE | `/api/channels/{id}` | channels.write | Tahrirlash / o'chirish |
 | POST | `/api/channels/{id}/verify` | channels.write | Bot kanalda adminmi? |

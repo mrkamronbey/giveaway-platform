@@ -5,8 +5,10 @@ from sqlalchemy import func, select
 
 from app.api.deps import DbSession, client_ip, get_contest_or_404, require
 from app.core import permissions as P
+from app.core.config import get_settings
 from app.models import AdminUser, Channel
-from app.schemas import ChannelCreate, ChannelOut, ChannelUpdate, ReorderIn
+from app.schemas import ChannelConnect, ChannelCreate, ChannelOut, ChannelUpdate, ReorderIn
+from app.services import channel_service
 from app.services.audit import log_action
 from app.services.referral_service import get_active_channels, now_utc
 from app.services.telegram_api import TelegramAPIError
@@ -53,6 +55,28 @@ async def create_channel(
                      details={"contest_id": contest_id, "title": channel.title, "chat": str(channel.chat_ref)}, ip_address=client_ip(request))
     await session.commit()
     return channel
+
+
+@router.post("/contests/{contest_id}/channels/connect", response_model=ChannelOut)
+async def connect_channel(
+    contest_id: int, data: ChannelConnect, request: Request, session: DbSession, admin: AdminUser = require(P.CHANNELS_WRITE)
+) -> Channel:
+    """Add a channel from its @username or link; everything else is read from Telegram."""
+    await get_contest_or_404(session, contest_id)
+    admin_id = admin.id
+    await session.close()  # no pooled connection while waiting on Telegram
+    try:
+        info = await channel_service.fetch_info(request.app.state.telegram, channel_service.parse_ref(data.ref))
+        channel, _ = await channel_service.connect(session, contest_id, info, admin_id, client_ip(request))
+    except channel_service.ChannelError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return channel
+
+
+@router.get("/contests/{contest_id}/channels/bot-link", response_model=dict)
+async def channel_bot_link(contest_id: int, session: DbSession, _: AdminUser = require(P.CHANNELS_WRITE)) -> dict:
+    await get_contest_or_404(session, contest_id)
+    return {"url": f"https://t.me/{get_settings().BOT_USERNAME}?start=channels_{contest_id}"}
 
 
 @router.patch("/channels/{channel_id}", response_model=ChannelOut)

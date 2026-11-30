@@ -64,5 +64,8 @@ def invite_keyboard(ctx: Ctx) -> InlineKeyboardMarkup:
     )
 
 
-def admin_keyboard(ctx: Ctx, url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=ctx.raw("button_admin_panel"), web_app=WebAppInfo(url=url))]])
+def admin_keyboard(ctx: Ctx, url: str, *, channels: bool) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(text=ctx.raw("button_admin_panel"), web_app=WebAppInfo(url=url))]] if url else []
+    if channels:
+        rows.append([InlineKeyboardButton(text=ctx.raw("button_admin_channels"), callback_data="chs")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)

@@ -340,7 +340,7 @@ async def test_admin_start_explains_a_bad_webapp_url(tg, monkeypatch, url):
     monkeypatch.setattr(get_settings(), "WEBAPP_URL", url)
     await make_admin("tgadmin", "admin", telegram_id=77)
     await tg.text(77, "/start")
-    assert "WEBAPP_URL" in tg.session.last_text(77) and tg.session.sent(77)[-1].reply_markup is None
+    assert "WEBAPP_URL" in tg.session.last_text(77) and [b.callback_data for row in tg.session.sent(77)[-1].reply_markup.inline_keyboard for b in row] == ["chs"]
 
 
 async def test_disabled_admin_is_a_normal_user(tg, monkeypatch):

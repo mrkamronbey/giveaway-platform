@@ -1,76 +1,53 @@
-import { useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { ArrowDown, ArrowUp, ExternalLink, Plus, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type { Channel } from "../api/types";
-import { Badge, Button, Card, EmptyState, Field, Input, Loading, Modal, PageHeader, Toggle } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Input, Loading, PageHeader } from "../components/ui";
 import { useAsync, useAuth, useContest, useToast } from "../context/app";
+import { getTelegram } from "../lib/telegram";
 import { NeedContest } from "./Dashboard";
 
-type Form = { title: string; chat_id: string; username: string; invite_url: string; is_active: boolean };
-
-function ChannelForm({ contestId, initial, onClose, onSaved }: { contestId: number; initial: Channel | null; onClose: () => void; onSaved: () => void }) {
+function AddChannel({ contestId, onAdded }: { contestId: number; onAdded: () => void }) {
   const toast = useToast();
-  const [f, setF] = useState<Form>({
-    title: initial?.title ?? "",
-    chat_id: initial?.chat_id?.toString() ?? "",
-    username: initial?.username ?? "",
-    invite_url: initial?.invite_url ?? "",
-    is_active: initial?.is_active ?? true,
-  });
-  const [saving, setSaving] = useState(false);
-  const save = async () => {
-    setSaving(true);
+  const [ref, setRef] = useState("");
+  const [busy, setBusy] = useState(false);
+  const botLink = useAsync(() => api.get<{ url: string }>(`/contests/${contestId}/channels/bot-link`), [contestId]);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
     try {
-      const body = {
-        title: f.title,
-        chat_id: f.chat_id.trim() ? Number(f.chat_id) : null,
-        username: f.username.trim() || null,
-        invite_url: f.invite_url.trim() || null,
-        is_active: f.is_active,
-      };
-      if (initial) await api.patch(`/channels/${initial.id}`, body);
-      else await api.post(`/contests/${contestId}/channels`, body);
-      toast.success("Saqlandi");
-      onSaved();
-    } catch (e) {
-      toast.error(e);
+      const c = await api.post<Channel>(`/contests/${contestId}/channels/connect`, { ref: ref.trim() });
+      toast.success(`${c.title} qo'shildi`);
+      setRef("");
+      onAdded();
+    } catch (err) {
+      toast.error(err);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
+  const openBot = () => {
+    const url = botLink.data?.url;
+    if (!url) return;
+    const tg = getTelegram();
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(url);
+      tg.close?.();
+    } else window.open(url, "_blank", "noopener");
+  };
+
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title={initial ? "Kanalni tahrirlash" : "Kanal qo'shish"}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>Bekor qilish</Button>
-          <Button loading={saving} onClick={save} disabled={!f.title.trim()}>Saqlash</Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <Field label="Kanal nomi (tugmada ko'rinadi)">
-          <Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Rasmiy kanal" />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Username" hint="Ochiq kanal: @kanal_nomi">
-            <Input value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} placeholder="@my_channel" />
-          </Field>
-          <Field label="Chat ID" hint="Yopiq kanal: -100…">
-            <Input value={f.chat_id} onChange={(e) => setF({ ...f, chat_id: e.target.value.replace(/[^\d-]/g, "") })} placeholder="-1001234567890" />
-          </Field>
-        </div>
-        <Field label="Obuna havolasi" hint="Bo'sh qoldirilsa https://t.me/username ishlatiladi. Yopiq kanal uchun taklif havolasini kiriting.">
-          <Input value={f.invite_url} onChange={(e) => setF({ ...f, invite_url: e.target.value })} placeholder="https://t.me/+AbCdEf…" />
-        </Field>
-        <Toggle checked={f.is_active} onChange={(v) => setF({ ...f, is_active: v })} label="Faol" description="O'chirilgan kanal tekshirilmaydi" />
-        <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-          Muhim: botni kanalga <b>administrator</b> qilib qo'shing — aks holda obunani ishonchli tekshirib bo'lmaydi.
-        </p>
-      </div>
-    </Modal>
+    <Card title="Kanal qo'shish" className="mb-6">
+      <Button className="w-full sm:w-auto" size="lg" icon={<Send className="h-4 w-4" />} onClick={openBot} disabled={!botLink.data}>
+        Botda tanlash (eng oson)
+      </Button>
+      <p className="mt-2 text-xs text-slate-500">Ro'yxatdan kanalni tanlaysiz yoki postini forward qilasiz. Yopiq kanallar uchun ham ishlaydi.</p>
+      <form onSubmit={add} className="mt-4 flex flex-wrap gap-2">
+        <Input className="min-w-0 flex-1 basis-52" placeholder="@kanal_nomi yoki https://t.me/kanal_nomi" aria-label="Kanal username yoki havolasi" value={ref} onChange={(e) => setRef(e.target.value)} />
+        <Button type="submit" variant="secondary" icon={<Plus className="h-4 w-4" />} loading={busy} disabled={ref.trim().length < 3}>Qo'shish</Button>
+      </form>
+    </Card>
   );
 }
 
@@ -78,7 +55,6 @@ export default function Channels() {
   const { contest } = useContest();
   const { can } = useAuth();
   const toast = useToast();
-  const [editing, setEditing] = useState<Channel | null | "new">(null);
   const cid = contest?.id;
   const { data, loading, reload } = useAsync(() => (cid ? api.get<Channel[]>(`/contests/${cid}/channels`) : Promise.resolve(null)), [cid]);
   if (!contest) return <NeedContest />;
@@ -131,8 +107,8 @@ export default function Channels() {
       <PageHeader
         title="Majburiy kanallar"
         subtitle={`${contest.title} — ishtirokchilar shu kanallarga obuna bo'lishi shart`}
-        actions={writable && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing("new")}>Kanal qo'shish</Button>}
       />
+      {writable && <AddChannel key={contest.id} contestId={contest.id} onAdded={reload} />}
       <Card>
         {loading ? (
           <Loading />
@@ -151,7 +127,7 @@ export default function Channels() {
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{c.title}</p>
                   <p className="truncate text-xs text-slate-500">
-                    {c.username ? `@${c.username}` : ""} {c.chat_id ? `· ${c.chat_id}` : ""} ·{" "}
+                    {c.username ? `@${c.username}` : ""} 
                     <a href={c.invite_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-brand-600">
                       havola <ExternalLink className="h-3 w-3" />
                     </a>
@@ -164,7 +140,6 @@ export default function Channels() {
                   <div className="flex gap-1">
                     <Button size="sm" variant="secondary" onClick={() => verify(c)}>Tekshirish</Button>
                     <Button size="sm" variant="secondary" onClick={() => toggleActive(c)}>{c.is_active ? "O'chirish" : "Yoqish"}</Button>
-                    <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(c)} aria-label="Tahrirlash" />
                     <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5 text-red-500" />} onClick={() => remove(c)} aria-label="O'chirish" />
                   </div>
                 )}
@@ -173,17 +148,6 @@ export default function Channels() {
           </ul>
         )}
       </Card>
-      {editing && (
-        <ChannelForm
-          contestId={contest.id}
-          initial={editing === "new" ? null : editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            reload();
-          }}
-        />
-      )}
     </>
   );
 }

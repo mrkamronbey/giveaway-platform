@@ -3,6 +3,7 @@ from __future__ import annotations
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandObject, CommandStart
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +19,8 @@ router.message.filter(F.chat.type == "private")
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, command: CommandObject, session: AsyncSession) -> None:
+async def cmd_start(message: Message, command: CommandObject, session: AsyncSession, state: FSMContext) -> None:
+    await state.clear()  # an admin may come here while adding channels
     tg = message.from_user
     if tg is None or tg.is_bot:
         return

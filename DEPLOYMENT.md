@@ -56,13 +56,15 @@ Har bir majburiy kanal uchun:
 1. Kanal → *Administrators* → *Add Admin* → botingizni tanlang.
 2. Minimal huquq yetarli (hech qanday ruxsat belgilanmasa ham bot admin bo'lib qoladi). Bot admin bo'lmasa, `getChatMember` ishonchsiz ishlaydi va `chat_member` yangilanishlari kelmaydi.
 
-## 7. Kanal ID larini sozlash
+## 7. Majburiy kanallarni ulash
 
-Panel → **Majburiy kanallar** → «Kanal qo'shish»:
+Botga `/start` → **📢 Majburiy kanallar** → **➕ Kanal qo'shish**, so'ng uch usuldan biri:
 
-* **Ochiq kanal:** `username` maydoniga `@kanal_nomi` yozing. Havola avtomatik `https://t.me/kanal_nomi` bo'ladi.
-* **Yopiq kanal:** `Chat ID` (−100… bilan boshlanadi) va taklif havolasini (`https://t.me/+...`) kiriting. Chat ID ni bilish uchun kanaldagi postni [@JsonDumpBot](https://t.me/JsonDumpBot) ga forward qiling, yoki botni admin qilib, paneldagi «Tekshirish» tugmasini bosing.
-* «Tekshirish» tugmasi botning kanalda admin ekanini tasdiqlaydi (yashil belgi chiqadi).
+* **Kanalni tanlash** tugmasi (bot admin bo'lmasa, Telegram o'zi qo'shishni taklif qiladi);
+* `@kanal_nomi` yoki `https://t.me/kanal_nomi` yuborish;
+* kanaldan bitta postni forward qilish (yopiq kanallar uchun ham).
+
+Nomi, ID va obuna havolasini bot o'zi aniqlaydi.
 
 ## 8. Domenni sozlash
 

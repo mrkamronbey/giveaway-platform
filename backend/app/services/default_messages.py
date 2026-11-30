@@ -182,6 +182,7 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     "use_buttons": {"title": "Noma'lum xabar", "text": "Iltimos, menyudagi tugmalardan foydalaning. Tugmalar ko'rinmasa, /start bosing."},
     "too_many_requests": {"title": "Juda ko'p so'rov", "text": "⏳ Iltimos, biroz kuting."},
     "admin_panel": {"title": "Admin panel tugmasi xabari", "text": "👋 Assalomu alaykum, {first_name}!\n\n🛠 <b>Admin panelga kirish</b> uchun quyidagi tugmani bosing."},
+    "button_admin_channels": {"title": "Admin: majburiy kanallar tugmasi", "text": "📢 Majburiy kanallar"},
     "button_admin_panel": {"title": "Admin panel tugmasi", "text": "🛠 Admin panelga kirish"},
 }
 
