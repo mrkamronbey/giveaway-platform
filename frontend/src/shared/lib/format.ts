@@ -1,4 +1,4 @@
-import type { ContestStatus, ReferralStatus } from "../api/types";
+import type { ContestStatus, ReferralStatus } from "@/shared/api/types";
 
 export function fmtDate(value: string | null | undefined, tz = "Asia/Tashkent", withTime = true): string {
   if (!value) return "—";

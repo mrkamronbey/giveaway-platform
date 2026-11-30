@@ -9,7 +9,7 @@ Telegram konkurslari uchun to'liq platforma. Tarkibi: majburiy kanal obunasi, ro
 | Ma'lumotlar bazasi | PostgreSQL 16 |
 | Kesh / qulf / rate-limit | Redis 7 |
 | Fon vazifalari | APScheduler (`worker` — obuna monitoringi, `scheduler` — konkurs holatlari) |
-| Admin panel + Web App | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion, Recharts |
+| Admin panel + Web App | React 19, TypeScript 7, Vite 8, Ant Design 6, Tailwind CSS 4, TanStack Query, Zustand, React Router 8, Recharts 3 |
 | Infratuzilma | Docker Compose, Nginx, Let's Encrypt |
 
 ---

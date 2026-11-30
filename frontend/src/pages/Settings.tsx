@@ -1,93 +1,109 @@
+import { Button, Form, Input, InputNumber, Segmented, Skeleton, Switch } from "antd";
+import { KeyRound, Moon, Sun } from "lucide-react";
 import { useState } from "react";
-import { KeyRound, Save } from "lucide-react";
-import { api } from "../api/client";
-import type { SystemSetting } from "../api/types";
-import { Button, Card, Field, Input, Loading, PageHeader, Toggle } from "../components/ui";
-import { useAsync, useAuth, useToast } from "../context/app";
+import { useCan, useSession } from "@/entities/session";
+import { api } from "@/shared/api/client";
+import { useAction, useGet } from "@/shared/api/query";
+import type { SystemSetting } from "@/shared/api/types";
+import { usePreferences, useTheme, type Theme } from "@/shared/lib/preferences";
+import { ErrorState, PageBody, Panel } from "@/shared/ui";
 
-function SettingRow({ s, writable, onSaved }: { s: SystemSetting; writable: boolean; onSaved: () => void }) {
-  const toast = useToast();
-  const [value, setValue] = useState<string>(s.value === null || s.value === undefined ? "" : String(s.value));
-  const isBool = typeof s.value === "boolean";
-  const isNumberKey = /interval|batch|delay/.test(s.key);
+const NAMES: Record<string, string> = {
+  membership_check_interval_minutes: "Obunani tekshirish oralig'i (daqiqa)",
+  membership_check_batch_size: "Bir martada tekshiriladigan odamlar",
+  registration_followup_delay: "Shartlar xabari kechikishi (soniya)",
+  default_timezone: "Standart vaqt zonasi",
+  default_language: "Standart til",
+  maintenance_mode: "Texnik ishlar rejimi",
+};
 
-  const save = async (raw: unknown) => {
-    try {
-      await api.put(`/settings/${s.key}`, { value: raw });
-      toast.success("Saqlandi");
-      onSaved();
-    } catch (e) {
-      toast.error(e);
-    }
-  };
-
-  if (isBool) {
-    return <Toggle checked={Boolean(s.value)} onChange={(v) => writable && save(v)} label={s.key} description={s.description ?? undefined} />;
-  }
+function Row({ s, writable }: { s: SystemSetting; writable: boolean }) {
+  const [value, setValue] = useState<unknown>(s.value ?? null);
+  const save = useAction((v: unknown) => api.put(`/settings/${s.key}`, { value: v }), { success: "Saqlandi" });
+  const name = NAMES[s.key] ?? s.key;
+  const numeric = /interval|batch|delay/.test(s.key);
+  const changed = (value === "" ? null : value) !== (s.value ?? null);
   return (
-    <div className="flex flex-wrap items-end gap-3 py-2">
-      <Field label={s.key} hint={s.description ?? undefined} className="min-w-[260px] flex-1">
-        <Input value={value} disabled={!writable} onChange={(e) => setValue(e.target.value)} placeholder="standart (.env)" />
-      </Field>
-      {writable && (
-        <Button
-          variant="secondary"
-          icon={<Save className="h-4 w-4" />}
-          onClick={() => save(value === "" ? null : isNumberKey ? Number(value) : value)}
-        >
-          Saqlash
-        </Button>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
+      <div className="min-w-0 flex-[1_1_260px]">
+        <p className="m-0 font-semibold text-heading">{name}</p>
+        {s.description && <p className="m-0 text-xs text-muted">{s.description}</p>}
+      </div>
+      {typeof s.value === "boolean" ? (
+        <Switch aria-label={name} checked={s.value} disabled={!writable} loading={save.isPending} onChange={(v) => save.mutate(v)} />
+      ) : (
+        <div className="flex flex-[1_1_220px] gap-2 md:max-w-80">
+          {numeric ? (
+            <InputNumber className="w-full!" aria-label={name} min={0} disabled={!writable} placeholder="standart" value={value as number | null} onChange={setValue} />
+          ) : (
+            <Input aria-label={name} disabled={!writable} placeholder="standart" value={(value as string | null) ?? ""} onChange={(e) => setValue(e.target.value)} />
+          )}
+          {writable && (
+            <Button disabled={!changed} loading={save.isPending} onClick={() => save.mutate(value === "" ? null : value)}>
+              Saqlash
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-export default function Settings() {
-  const { can, logout } = useAuth();
-  const toast = useToast();
-  const { data, loading, reload } = useAsync(() => api.get<SystemSetting[]>("/settings"), []);
-  const [cur, setCur] = useState("");
-  const [next, setNext] = useState("");
-
-  const changePassword = async () => {
-    try {
-      await api.post("/auth/change-password", { current_password: cur, new_password: next });
-      toast.success("Parol o'zgartirildi. Qayta kiring.");
-      logout();
-    } catch (e) {
-      toast.error(e);
-    }
-  };
-
+function Password() {
+  const logout = useSession((s) => s.logout);
+  const [form] = Form.useForm<{ current_password: string; new_password: string }>();
+  const change = useAction((v: { current_password: string; new_password: string }) => api.post("/auth/change-password", v), { success: "Parol o'zgartirildi. Qayta kiring.", refresh: false, onSuccess: logout });
   return (
-    <>
-      <PageHeader title="Tizim sozlamalari" subtitle="Obuna monitoringi, standart qiymatlar va texnik rejim" />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Sozlamalar" className="lg:col-span-2">
-          {loading || !data ? (
-            <Loading />
+    <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => change.mutate({ current_password: v.current_password ?? "", new_password: v.new_password })}>
+      <Form.Item name="current_password" label="Joriy parol">
+        <Input.Password autoComplete="current-password" />
+      </Form.Item>
+      <Form.Item name="new_password" label="Yangi parol" extra="Kamida 10 belgi, harf va raqam" rules={[{ required: true, pattern: /^(?=.*\d)(?=.*\p{L}).{10,256}$/u, message: "Kamida 10 belgi, harf va raqam" }]}>
+        <Input.Password autoComplete="new-password" />
+      </Form.Item>
+      <Button htmlType="submit" icon={<KeyRound size={16} />} loading={change.isPending}>O'zgartirish</Button>
+    </Form>
+  );
+}
+
+export default function Settings() {
+  const writable = useCan()("settings.write");
+  const theme = useTheme();
+  const set = usePreferences((s) => s.set);
+  const { data, error, refetch } = useGet<SystemSetting[]>("/settings");
+  return (
+    <PageBody>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <Panel className="lg:col-span-2" title="Tizim" subtitle="Obuna monitoringi, standart qiymatlar va texnik rejim">
+          {error && !data ? (
+            <ErrorState error={error} onRetry={() => void refetch()} />
+          ) : !data ? (
+            <Skeleton active />
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="-my-3.5 divide-y divide-divider">
               {data.map((s) => (
-                <SettingRow key={s.key} s={s} writable={can("settings.write")} onSaved={reload} />
+                <Row key={`${s.key}:${String(s.value)}`} s={s} writable={writable} />
               ))}
             </div>
           )}
-        </Card>
-        <Card title="Parolni o'zgartirish">
-          <div className="space-y-3">
-            <Field label="Joriy parol">
-              <Input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
-            </Field>
-            <Field label="Yangi parol" hint="Kamida 10 belgi, harf va raqam">
-              <Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-            </Field>
-            <Button icon={<KeyRound className="h-4 w-4" />} onClick={changePassword} disabled={!next}>
-              O'zgartirish
-            </Button>
-          </div>
-        </Card>
+        </Panel>
+        <div className="space-y-4">
+          <Panel title="Ko'rinish" subtitle="Shu qurilmada saqlanadi">
+            <Segmented<Theme>
+              block
+              value={theme}
+              onChange={(v) => set({ theme: v })}
+              options={[
+                { value: "light", label: <span className="inline-flex items-center gap-2"><Sun size={15} /> Yorug'</span> },
+                { value: "dark", label: <span className="inline-flex items-center gap-2"><Moon size={15} /> Qorong'i</span> },
+              ]}
+            />
+          </Panel>
+          <Panel title="Parolni o'zgartirish">
+            <Password />
+          </Panel>
+        </div>
       </div>
-    </>
+    </PageBody>
   );
 }

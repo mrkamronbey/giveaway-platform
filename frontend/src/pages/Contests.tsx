@@ -1,298 +1,125 @@
-import { useState, type ReactNode } from "react";
-import { Archive, CalendarClock, Image as ImageIcon, Pause, Pencil, Play, Plus, Square, XCircle } from "lucide-react";
-import { api } from "../api/client";
-import type { Contest } from "../api/types";
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Table, Td, Textarea, Th, Toggle } from "../components/ui";
-import { useAuth, useContest, useToast } from "../context/app";
-import { contestStatusLabel, contestStatusTone, fmtDate, fmtNum, TIMEZONES, toLocalInput } from "../lib/format";
+import { App, Button, Dropdown, Tooltip, type MenuProps } from "antd";
+import { Archive, CalendarClock, Gift, MoreHorizontal, Pause, Pencil, Play, Plus, Square, XCircle, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { useContests } from "@/entities/contest";
+import { useCan } from "@/entities/session";
+import { ContestForm } from "@/features/contest-form";
+import { api } from "@/shared/api/client";
+import { useAction } from "@/shared/api/query";
+import type { Contest } from "@/shared/api/types";
+import { contestStatusLabel, contestStatusTone, fmtDate, fmtNum } from "@/shared/lib/format";
+import { Badge, cx, DataTable, PageActions, PageBody, stop } from "@/shared/ui";
 
-type FormState = {
-  title: string;
-  description: string;
-  rules_text: string;
-  start_at: string;
-  end_at: string;
-  timezone: string;
-  min_referrals: number;
-  winners_count: number;
-  allow_pre_registration: boolean;
-  show_countdown: boolean;
-  freeze_on_end: boolean;
-  restore_referrals_on_rejoin: boolean;
-  require_subscription_for_eligibility: boolean;
-  allow_foreign_contact: boolean;
-  unique_phone: boolean;
-};
-
-const EMPTY: FormState = {
-  title: "",
-  description: "",
-  rules_text: "",
-  start_at: "",
-  end_at: "",
-  timezone: "Asia/Tashkent",
-  min_referrals: 10,
-  winners_count: 1,
-  allow_pre_registration: false,
-  show_countdown: true,
-  freeze_on_end: true,
-  restore_referrals_on_rejoin: true,
-  require_subscription_for_eligibility: true,
-  allow_foreign_contact: false,
-  unique_phone: true,
-};
-
-function fromContest(c: Contest): FormState {
-  return {
-    title: c.title,
-    description: c.description ?? "",
-    rules_text: c.rules_text ?? "",
-    start_at: toLocalInput(c.start_at, c.timezone),
-    end_at: toLocalInput(c.end_at, c.timezone),
-    timezone: c.timezone,
-    min_referrals: c.min_referrals,
-    winners_count: c.winners_count,
-    allow_pre_registration: c.allow_pre_registration,
-    show_countdown: c.show_countdown,
-    freeze_on_end: c.freeze_on_end,
-    restore_referrals_on_rejoin: c.restore_referrals_on_rejoin,
-    require_subscription_for_eligibility: c.require_subscription_for_eligibility,
-    allow_foreign_contact: c.allow_foreign_contact,
-    unique_phone: c.unique_phone,
-  };
-}
-
-function ContestForm({ initial, onClose, onSaved }: { initial: Contest | null; onClose: () => void; onSaved: (c: Contest) => void }) {
-  const toast = useToast();
-  const [f, setF] = useState<FormState>(initial ? fromContest(initial) : EMPTY);
-  const [banner, setBanner] = useState<File | null>(null);
-  const [saving, setSaving] = useState(false);
-  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      // Datetimes are sent without offset → backend interprets them in the contest timezone.
-      const body = {
-        ...f,
-        description: f.description || null,
-        rules_text: f.rules_text || null,
-        start_at: f.start_at ? `${f.start_at}:00` : null,
-        end_at: f.end_at ? `${f.end_at}:00` : null,
-      };
-      let saved = initial ? await api.patch<Contest>(`/contests/${initial.id}`, body) : await api.post<Contest>("/contests", body);
-      if (banner) {
-        const fd = new FormData();
-        fd.append("file", banner);
-        saved = await api.post<Contest>(`/contests/${saved.id}/banner`, fd);
-      }
-      toast.success("Saqlandi");
-      onSaved(saved);
-    } catch (e) {
-      toast.error(e);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="xl"
-      title={initial ? "Konkursni tahrirlash" : "Yangi konkurs"}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Bekor qilish
-          </Button>
-          <Button onClick={save} loading={saving} disabled={f.title.trim().length < 2}>
-            Saqlash
-          </Button>
-        </>
-      }
-    >
-      <div className="grid gap-5 md:grid-cols-2">
-        <div className="space-y-4">
-          <Field label="Nomi">
-            <Input value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="Yangi yil konkursi" />
-          </Field>
-          <Field label="Tavsif">
-            <Textarea rows={3} value={f.description} onChange={(e) => set("description", e.target.value)} />
-          </Field>
-          <Field label="Qoidalar matni" hint="Bo'sh bo'lsa standart qoidalar xabari ishlatiladi. O'zgaruvchilar: {minimum_referrals}, {contest_title}…">
-            <Textarea rows={4} value={f.rules_text} onChange={(e) => set("rules_text", e.target.value)} />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Boshlanish">
-              <Input type="datetime-local" value={f.start_at} onChange={(e) => set("start_at", e.target.value)} />
-            </Field>
-            <Field label="Tugash">
-              <Input type="datetime-local" value={f.end_at} onChange={(e) => set("end_at", e.target.value)} />
-            </Field>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Vaqt zonasi">
-              <Select value={f.timezone} onChange={(e) => set("timezone", e.target.value)}>
-                {TIMEZONES.map((tz) => (
-                  <option key={tz}>{tz}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Min. taklif">
-              <Input type="number" min={0} value={f.min_referrals} onChange={(e) => set("min_referrals", Number(e.target.value))} />
-            </Field>
-            <Field label="G'oliblar soni">
-              <Input type="number" min={1} value={f.winners_count} onChange={(e) => set("winners_count", Number(e.target.value))} />
-            </Field>
-          </div>
-          <Field label="Banner rasmi (PNG/JPG/WEBP, ≤5MB)">
-            <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-300 p-3 text-sm text-slate-500 hover:border-brand-400 dark:border-slate-700">
-              <ImageIcon className="h-5 w-5" />
-              <span className="truncate">{banner?.name ?? (initial?.banner_url ? "Joriy banner mavjud — almashtirish uchun tanlang" : "Fayl tanlang")}</span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => setBanner(e.target.files?.[0] ?? null)} />
-            </label>
-          </Field>
-        </div>
-        <div className="space-y-1 rounded-xl bg-slate-50 p-2 dark:bg-slate-800/40">
-          <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Qoidalar</p>
-          <Toggle checked={f.allow_pre_registration} onChange={(v) => set("allow_pre_registration", v)} label="Oldindan ro'yxatdan o'tish" description="Konkurs boshlanishidan oldin ro'yxatdan o'tishga ruxsat" />
-          <Toggle checked={f.show_countdown} onChange={(v) => set("show_countdown", v)} label="Teskari sanoqni ko'rsatish" description="Boshlanmagan konkurs uchun qolgan vaqt" />
-          <Toggle checked={f.freeze_on_end} onChange={(v) => set("freeze_on_end", v)} label="Yakunda muzlatish" description="Konkurs tugagach referallar o'zgarmaydi" />
-          <Toggle checked={f.restore_referrals_on_rejoin} onChange={(v) => set("restore_referrals_on_rejoin", v)} label="Qayta obunada tiklash" description="Do'st kanalga qaytsa taklif qayta hisoblanadi" />
-          <Toggle checked={f.require_subscription_for_eligibility} onChange={(v) => set("require_subscription_for_eligibility", v)} label="Da'vogar ham obuna bo'lishi shart" />
-          <Toggle checked={f.unique_phone} onChange={(v) => set("unique_phone", v)} label="Telefon raqami yagona" description="Bitta raqam bilan faqat bitta ishtirokchi" />
-          <Toggle checked={f.allow_foreign_contact} onChange={(v) => set("allow_foreign_contact", v)} label="Boshqa odam kontaktiga ruxsat" description="Tavsiya etilmaydi" />
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-const ACTIONS: { action: string; label: string; icon: ReactNode; from: Contest["status"][]; variant?: "secondary" | "danger" | "success" }[] = [
-  { action: "publish", label: "Rejalashtirish", icon: <CalendarClock className="h-3.5 w-3.5" />, from: ["DRAFT"] },
-  { action: "start", label: "Boshlash", icon: <Play className="h-3.5 w-3.5" />, from: ["DRAFT", "SCHEDULED"], variant: "success" },
-  { action: "pause", label: "To'xtatish", icon: <Pause className="h-3.5 w-3.5" />, from: ["ACTIVE"] },
-  { action: "resume", label: "Davom ettirish", icon: <Play className="h-3.5 w-3.5" />, from: ["PAUSED"], variant: "success" },
-  { action: "end", label: "Yakunlash", icon: <Square className="h-3.5 w-3.5" />, from: ["ACTIVE", "PAUSED", "SCHEDULED"] },
-  { action: "cancel", label: "Bekor qilish", icon: <XCircle className="h-3.5 w-3.5" />, from: ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED"], variant: "danger" },
+const ACTIONS: { action: string; label: string; icon: LucideIcon; from: Contest["status"][]; confirm?: string; danger?: boolean }[] = [
+  { action: "start", label: "Boshlash", icon: Play, from: ["DRAFT", "SCHEDULED"] },
+  { action: "publish", label: "Rejalashtirish", icon: CalendarClock, from: ["DRAFT"] },
+  { action: "resume", label: "Davom ettirish", icon: Play, from: ["PAUSED"] },
+  { action: "pause", label: "To'xtatish", icon: Pause, from: ["ACTIVE"] },
+  { action: "end", label: "Yakunlash", icon: Square, from: ["ACTIVE", "PAUSED", "SCHEDULED"], confirm: "Yakunlangach qayta boshlab va g'oliblik shartlarini o'zgartirib bo'lmaydi." },
+  { action: "cancel", label: "Bekor qilish", icon: XCircle, from: ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED"], confirm: "Bekor qilingan konkursni tiklab bo'lmaydi.", danger: true },
 ];
 
 export default function Contests() {
-  const { contests, reload, select } = useContest();
-  const { can } = useAuth();
-  const toast = useToast();
-  const [editing, setEditing] = useState<Contest | null | "new">(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { contests, contest: selected, select, loading, error, refetch } = useContests();
+  const writable = useCan()("contests.write");
+  const { modal } = App.useApp();
+  const [editing, setEditing] = useState<Contest | "new" | null>(null);
+  const act = useAction((v: { id: number; action: string; label: string }) => api.post(`/contests/${v.id}/actions/${v.action}`), { success: (_, v) => `${v.label}: bajarildi` });
+  const archive = useAction((id: number) => api.del(`/contests/${id}`), { success: "Arxivlandi" });
 
-  const act = async (c: Contest, action: string, label: string) => {
-    if (["end", "cancel"].includes(action) && !window.confirm(`"${c.title}" — ${label}?`)) return;
-    setBusy(`${c.id}:${action}`);
-    try {
-      await api.post(`/contests/${c.id}/actions/${action}`);
-      toast.success(`${label}: bajarildi`);
-      await reload();
-    } catch (e) {
-      toast.error(e);
-    } finally {
-      setBusy(null);
-    }
+  const runAction = (c: Contest, a: (typeof ACTIONS)[number]) => {
+    const input = { id: c.id, action: a.action, label: a.label };
+    if (!a.confirm) return act.mutate(input);
+    void modal.confirm({ title: `${c.title}: ${a.label.toLowerCase()}?`, content: a.confirm, okText: a.label, cancelText: "Orqaga", okButtonProps: { danger: a.danger }, onOk: () => act.mutateAsync(input).catch(() => undefined) });
   };
-
-  const archive = async (c: Contest) => {
-    if (!window.confirm(`"${c.title}" arxivlansinmi?`)) return;
-    try {
-      await api.del(`/contests/${c.id}`);
-      toast.success("Arxivlandi");
-      await reload();
-    } catch (e) {
-      toast.error(e);
-    }
+  const menu = (c: Contest): MenuProps => {
+    const available = ACTIONS.filter((a) => a.from.includes(c.status));
+    return {
+      items: [
+        ...available.map((a) => ({ key: a.action, label: a.label, icon: <a.icon size={15} />, danger: a.danger })),
+        ...(["ACTIVE", "PAUSED"].includes(c.status) ? [] : [{ key: "archive", label: "Arxivlash", icon: <Archive size={15} /> }]),
+      ],
+      onClick: ({ key, domEvent }) => {
+        domEvent.stopPropagation();
+        const action = available.find((a) => a.action === key);
+        if (action) runAction(c, action);
+        else void modal.confirm({ title: `${c.title} arxivlansinmi?`, okText: "Arxivlash", onOk: () => archive.mutateAsync(c.id).catch(() => undefined) });
+      },
+    };
   };
+  const tools = (c: Contest) =>
+    writable && (
+      <span className="inline-flex gap-1" {...stop}>
+        <Tooltip title="Tahrirlash">
+          <Button type="text" aria-label={`${c.title}: tahrirlash`} icon={<Pencil size={16} />} onClick={() => setEditing(c)} />
+        </Tooltip>
+        <Dropdown menu={menu(c)} trigger={["click"]}>
+          <Button type="text" aria-label={`${c.title}: amallar`} icon={<MoreHorizontal size={18} />} loading={act.isPending && act.variables?.id === c.id} />
+        </Dropdown>
+      </span>
+    );
+  const name = (c: Contest) => (
+    <div className="flex min-w-0 items-center gap-3">
+      {c.banner_url ? (
+        <img src={c.banner_url} alt="" className="h-11 w-16 shrink-0 rounded-[10px] object-cover" />
+      ) : (
+        <span className="flex h-11 w-16 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary"><Gift size={20} strokeWidth={1.5} /></span>
+      )}
+      <div className="min-w-0">
+        <p className="m-0 font-semibold break-words text-heading">{c.title}</p>
+        <p className={cx("m-0 text-xs", c.id === selected?.id ? "font-semibold text-primary" : "text-muted")}>#{c.id}{c.id === selected?.id ? " · tanlangan" : ""}</p>
+      </div>
+    </div>
+  );
+  const status = (c: Contest) => <Badge tone={contestStatusTone[c.status]} dot>{contestStatusLabel[c.status]}</Badge>;
 
-  const writable = can("contests.write");
   return (
-    <>
-      <PageHeader
-        title="Konkurslar"
-        subtitle="Bir nechta konkursni parallel boshqaring. Holatlar vaqt bo'yicha avtomatik o'zgaradi."
-        actions={writable && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing("new")}>Yangi konkurs</Button>}
-      />
-      <Card>
-        {contests.length === 0 ? (
-          <EmptyState title="Hali konkurs yo'q" text="Birinchi konkursni yarating." />
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Konkurs</Th>
-                <Th>Holat</Th>
-                <Th>Muddat</Th>
-                <Th>Ishtirokchi / Da'vogar</Th>
-                <Th>Min / G'olib</Th>
-                <Th className="text-right">Amallar</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {contests.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
-                  <Td>
-                    <button className="flex items-center gap-3 text-left" onClick={() => select(c.id)}>
-                      {c.banner_url ? <img src={c.banner_url} alt="" className="h-10 w-14 rounded-lg object-cover" /> : <div className="h-10 w-14 rounded-lg bg-gradient-to-br from-brand-200 to-violet-200 dark:from-brand-900 dark:to-violet-900" />}
-                      <div>
-                        <p className="font-medium">{c.title}</p>
-                        <p className="text-xs text-slate-500">#{c.id} · {c.timezone}</p>
-                      </div>
-                    </button>
-                  </Td>
-                  <Td>
-                    <Badge tone={contestStatusTone[c.status]} dot>
-                      {contestStatusLabel[c.status]}
-                    </Badge>
-                  </Td>
-                  <Td className="text-xs text-slate-500">
-                    <div>{fmtDate(c.start_at, c.timezone)}</div>
-                    <div>{fmtDate(c.end_at, c.timezone)}</div>
-                  </Td>
-                  <Td className="tabular-nums">
-                    {fmtNum(c.participants_count)} / <span className="font-semibold text-emerald-600">{fmtNum(c.eligible_count)}</span>
-                  </Td>
-                  <Td className="tabular-nums">
-                    {c.min_referrals} / {c.winners_count}
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {writable &&
-                        ACTIONS.filter((a) => a.from.includes(c.status)).map((a) => (
-                          <Button key={a.action} size="sm" variant={a.variant ?? "secondary"} icon={a.icon} loading={busy === `${c.id}:${a.action}`} onClick={() => act(c, a.action, a.label)}>
-                            {a.label}
-                          </Button>
-                        ))}
-                      {writable && (
-                        <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(c)} aria-label="Tahrirlash" />
-                      )}
-                      {writable && !["ACTIVE", "PAUSED"].includes(c.status) && (
-                        <Button size="sm" variant="ghost" icon={<Archive className="h-3.5 w-3.5" />} onClick={() => archive(c)} aria-label="Arxivlash" />
-                      )}
-                    </div>
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+    <PageBody fill>
+      {writable && (
+        <PageActions>
+          <Button type="primary" icon={<Plus size={16} />} onClick={() => setEditing("new")}>Yangi konkurs</Button>
+        </PageActions>
+      )}
+      <DataTable
+        rows={loading ? undefined : contests}
+        loading={loading}
+        error={error}
+        onRetry={() => void refetch()}
+        empty="Hali konkurs yo'q"
+        onRow={(c) => select(c.id)}
+        columns={[
+          { title: "Konkurs", render: (_, c) => name(c) },
+          { title: "Holat", width: 150, render: (_, c) => status(c) },
+          { title: "Muddat", width: 170, render: (_, c) => <span className="text-xs text-muted">{fmtDate(c.start_at, c.timezone)}<br />{fmtDate(c.end_at, c.timezone)}</span> },
+          { title: "Ishtirokchi", width: 110, align: "right", render: (_, c) => fmtNum(c.participants_count) },
+          { title: "Da'vogar", width: 100, align: "right", render: (_, c) => <b className="text-green">{fmtNum(c.eligible_count)}</b> },
+          { title: "Shart / G'olib", width: 120, align: "right", render: (_, c) => `${c.min_referrals} / ${c.winners_count}` },
+          { title: "", width: 110, align: "right", render: (_, c) => tools(c) },
+        ]}
+        card={(c) => (
+          <>
+            <div className="flex items-start justify-between gap-2">
+              {name(c)}
+              {tools(c)}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
+              {status(c)}
+              <span>{fmtNum(c.participants_count)} ishtirokchi · <b className="text-green">{fmtNum(c.eligible_count)}</b> da'vogar</span>
+              <span>{fmtDate(c.start_at, c.timezone)} – {fmtDate(c.end_at, c.timezone)}</span>
+            </div>
+          </>
         )}
-      </Card>
+      />
       {editing && (
         <ContestForm
-          initial={editing === "new" ? null : editing}
+          contest={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
-          onSaved={async (c) => {
+          onSaved={(c) => {
             setEditing(null);
-            await reload();
             select(c.id);
           }}
         />
       )}
-    </>
+    </PageBody>
   );
 }

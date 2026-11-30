@@ -1,0 +1,141 @@
+/* Ant Design sits below Tailwind utilities, so utilities win without "!important". */
+@layer theme, base, antd, components, utilities;
+@import "tailwindcss";
+@import "@fontsource-variable/manrope";
+
+@theme {
+  --font-sans: "Manrope Variable", system-ui, sans-serif;
+
+  --color-primary: #7653fc;
+  --color-primary-hover: #6344df;
+  --color-primary-soft: #efebff;
+  --color-primary-line: #dcd3fe;
+  --color-shell: #f3f4f6;
+  --color-bg: #ffffff;
+  --color-subtle: #f1f2f5;
+  --color-hover: #e6e8ec;
+  --color-border: #e3e5ea;
+  --color-divider: #e9eaee;
+  --color-heading: #0d0b14;
+  --color-content: #3f434a;
+  --color-muted: #6e7480;
+  --color-faint: #9aa0aa;
+
+  --color-green: #1f9d4d;
+  --color-green-soft: #e5f6eb;
+  --color-amber: #a66a00;
+  --color-amber-soft: #fff2d6;
+  --color-red: #d64545;
+  --color-red-soft: #ffecec;
+  --color-blue: #2f74d0;
+  --color-blue-soft: #e6f0ff;
+
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-primary: #8b6dff;
+  --color-primary-hover: #9d84ff;
+  --color-primary-soft: #2a2247;
+  --color-primary-line: #433570;
+  --color-shell: #0f1015;
+  --color-bg: #17181f;
+  --color-subtle: #20222b;
+  --color-hover: #282b35;
+  --color-border: #2c2f3a;
+  --color-divider: #262933;
+  --color-heading: #f4f4f7;
+  --color-content: #cfd2da;
+  --color-muted: #969ca9;
+  --color-faint: #6f7582;
+  --color-green: #4fd07f;
+  --color-green-soft: #16301f;
+  --color-amber: #f0b64b;
+  --color-amber-soft: #372a10;
+  --color-red: #ff7f7a;
+  --color-red-soft: #3a1c1d;
+  --color-blue: #76aaf7;
+  --color-blue-soft: #182844;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--color-shell);
+  color: var(--color-content);
+  font: 14px/1.45 var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+
+button:not(:disabled),
+[role="button"] {
+  cursor: pointer;
+}
+
+/* Page area: fills the card, scrolls on its own. */
+.app-height {
+  height: 100dvh;
+}
+
+/* Sidebar ↔ content splitter: an invisible handle in the shell gap. */
+.main-splitter > .ant-splitter-panel {
+  overflow: hidden;
+}
+.main-splitter > .ant-splitter-bar .ant-splitter-bar-dragger::before,
+.main-splitter > .ant-splitter-bar .ant-splitter-bar-dragger::after {
+  background: transparent !important;
+}
+
+/* Tables live in a rounded card that scrolls under a sticky header. */
+.data-table .ant-table,
+.data-table .ant-table-container {
+  border-radius: 0 !important;
+  background: transparent;
+}
+.data-table .ant-table-thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  padding-block: 10px !important;
+}
+.data-table .ant-table-tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+
+/* iOS zooms into inputs below 16px. */
+@media (max-width: 767px) {
+  .ant-input,
+  .ant-input-affix-wrapper input,
+  .ant-input-number-input,
+  .ant-select input,
+  textarea.ant-input {
+    font-size: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

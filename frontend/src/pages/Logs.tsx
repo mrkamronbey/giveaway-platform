@@ -1,74 +1,48 @@
+import { Select } from "antd";
 import { useState } from "react";
-import { api } from "../api/client";
-import type { ActivityLog, Page } from "../api/types";
-import { Badge, Card, EmptyState, Loading, PageHeader, Pagination, Select, Table, Td, Th } from "../components/ui";
-import { useAsync } from "../context/app";
-import { fmtDate } from "../lib/format";
+import { useGet } from "@/shared/api/query";
+import type { ActivityLog, Page } from "@/shared/api/types";
+import { fmtDate, type Tone } from "@/shared/lib/format";
+import { Badge, DataTable, PageBody, Toolbar } from "@/shared/ui";
 
-const PREFIXES = [
-  ["", "Barcha amallar"],
-  ["contest", "Konkurslar"],
-  ["channel", "Kanallar"],
-  ["message", "Xabarlar"],
-  ["participant", "Ishtirokchilar"],
-  ["draw", "G'olib aniqlash"],
-  ["admin", "Adminlar"],
-  ["auth", "Kirishlar"],
-  ["settings", "Sozlamalar"],
-];
-
-const tone = (a: string) =>
-  a.startsWith("draw") ? "violet" : a.includes("failed") || a.includes("denied") || a.includes("blocked") ? "red" : a.startsWith("auth") ? "blue" : a.startsWith("contest") ? "green" : "gray";
+const GROUPS = [["", "Barcha amallar"], ["contest", "Konkurslar"], ["channel", "Kanallar"], ["message", "Xabarlar"], ["participant", "Ishtirokchilar"], ["draw", "G'olib aniqlash"], ["admin", "Adminlar"], ["auth", "Kirishlar"], ["settings", "Sozlamalar"]];
+const tone = (a: string): Tone => (/failed|denied|blocked|removed/.test(a) ? "red" : a.startsWith("draw") ? "violet" : a.startsWith("auth") ? "blue" : a.startsWith("contest") ? "green" : "gray");
 
 export default function Logs() {
   const [action, setAction] = useState("");
-  const [page, setPage] = useState(1);
-  const { data, loading } = useAsync(() => api.get<Page<ActivityLog>>("/logs", { action, page, page_size: 50 }), [action, page]);
+  const [paging, setPaging] = useState({ page: 1, pageSize: 50 });
+  const list = useGet<Page<ActivityLog>>("/logs", { action, page: paging.page, page_size: paging.pageSize });
+  const details = (l: ActivityLog) => (l.details ? JSON.stringify(l.details) : "—");
+  const object = (l: ActivityLog) => (l.entity_type ? `${l.entity_type} #${l.entity_id}` : "—");
   return (
-    <>
-      <PageHeader title="Faoliyat jurnali" subtitle="Muhim admin amallari va avtomatik o'zgarishlar" />
-      <Card>
-        <Select className="mb-4 w-60" value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }}>
-          {PREFIXES.map(([v, l]) => (
-            <option key={v} value={v}>{l}</option>
-          ))}
-        </Select>
-        {loading && !data ? (
-          <Loading />
-        ) : !data || data.items.length === 0 ? (
-          <EmptyState title="Yozuvlar yo'q" />
-        ) : (
+    <PageBody fill>
+      <Toolbar>
+        <Select className="min-w-56" aria-label="Amal turi" value={action} onChange={(v) => { setAction(v); setPaging((p) => ({ ...p, page: 1 })); }} options={GROUPS.map(([value, label]) => ({ value, label }))} />
+      </Toolbar>
+      <DataTable
+        rows={list.data?.items}
+        loading={list.isLoading}
+        fetching={list.isPlaceholderData}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        empty="Yozuvlar yo'q"
+        paging={{ ...paging, total: list.data?.total ?? 0, onChange: (page, pageSize) => setPaging({ page: pageSize === paging.pageSize ? page : 1, pageSize }) }}
+        columns={[
+          { title: "Vaqt", width: 150, render: (_, l) => <span className="text-xs text-muted">{fmtDate(l.created_at)}</span> },
+          { title: "Admin", width: 130, render: (_, l) => l.admin_username ?? <span className="text-muted">tizim</span> },
+          { title: "Amal", width: 190, render: (_, l) => <Badge tone={tone(l.action)}>{l.action}</Badge> },
+          { title: "Obyekt", width: 140, render: (_, l) => <span className="text-xs">{object(l)}</span> },
+          { title: "Tafsilotlar", render: (_, l) => <span className="line-clamp-2 max-w-md font-mono text-[11px] break-all text-muted" title={details(l)}>{details(l)}</span> },
+          { title: "IP", width: 130, render: (_, l) => <span className="text-xs text-muted">{l.ip_address ?? "—"}</span> },
+        ]}
+        card={(l) => (
           <>
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Vaqt</Th>
-                  <Th>Admin</Th>
-                  <Th>Amal</Th>
-                  <Th>Obyekt</Th>
-                  <Th>Tafsilotlar</Th>
-                  <Th>IP</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((l) => (
-                  <tr key={l.id}>
-                    <Td className="text-xs text-slate-500">{fmtDate(l.created_at)}</Td>
-                    <Td>{l.admin_username ?? <span className="text-slate-400">tizim</span>}</Td>
-                    <Td><Badge tone={tone(l.action)}>{l.action}</Badge></Td>
-                    <Td className="text-xs">{l.entity_type ? `${l.entity_type} #${l.entity_id}` : "—"}</Td>
-                    <Td className="max-w-[360px] truncate font-mono text-[11px] text-slate-500" >
-                      <span title={l.details ? JSON.stringify(l.details) : ""}>{l.details ? JSON.stringify(l.details) : "—"}</span>
-                    </Td>
-                    <Td className="text-xs text-slate-500">{l.ip_address ?? "—"}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-            <Pagination page={page} pageSize={50} total={data.total} onChange={setPage} />
+            <div className="flex items-center justify-between gap-2"><Badge tone={tone(l.action)}>{l.action}</Badge><span className="text-xs text-muted">{fmtDate(l.created_at)}</span></div>
+            <p className="m-0 mt-2 text-xs">{l.admin_username ?? "tizim"} · {object(l)}</p>
+            {l.details && <p className="m-0 mt-1 line-clamp-3 font-mono text-[11px] break-all text-muted">{details(l)}</p>}
           </>
         )}
-      </Card>
-    </>
+      />
+    </PageBody>
   );
 }

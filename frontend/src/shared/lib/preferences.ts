@@ -1,0 +1,26 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { getTelegram } from "./telegram";
+
+export type Theme = "light" | "dark";
+
+interface Preferences {
+  /** null = follow Telegram (light in an ordinary browser). */
+  theme: Theme | null;
+  siderCollapsed: boolean;
+  siderWidth: number;
+  contestId: number | null;
+  set: (patch: Partial<Omit<Preferences, "set">>) => void;
+}
+
+export const usePreferences = create<Preferences>()(
+  persist(
+    (set) => ({ theme: null, siderCollapsed: false, siderWidth: 296, contestId: null, set: (patch) => set(patch) }),
+    { name: "preferences" },
+  ),
+);
+
+export function useTheme(): Theme {
+  const saved = usePreferences((s) => s.theme);
+  return saved ?? getTelegram()?.colorScheme ?? "light";
+}

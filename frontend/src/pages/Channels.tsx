@@ -1,153 +1,80 @@
-import { useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, Plus, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
-import { api } from "../api/client";
-import type { Channel } from "../api/types";
-import { Badge, Button, Card, EmptyState, Input, Loading, PageHeader } from "../components/ui";
-import { useAsync, useAuth, useContest, useToast } from "../context/app";
-import { getTelegram } from "../lib/telegram";
-import { NeedContest } from "./Dashboard";
+import { App, Button, Skeleton, Switch, Tooltip } from "antd";
+import { ArrowDown, ArrowUp, ExternalLink, Megaphone, RefreshCw, Trash2 } from "lucide-react";
+import { useCan } from "@/entities/session";
+import { AddChannel } from "@/features/add-channel";
+import { api } from "@/shared/api/client";
+import { useAction, useGet } from "@/shared/api/query";
+import type { Channel, Contest } from "@/shared/api/types";
+import { Badge, EmptyState, ErrorState, PageBody, Panel } from "@/shared/ui";
+import { WithContest } from "./NeedContest";
 
-function AddChannel({ contestId, onAdded }: { contestId: number; onAdded: () => void }) {
-  const toast = useToast();
-  const [ref, setRef] = useState("");
-  const [busy, setBusy] = useState(false);
-  const botLink = useAsync(() => api.get<{ url: string }>(`/contests/${contestId}/channels/bot-link`), [contestId]);
-
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const c = await api.post<Channel>(`/contests/${contestId}/channels/connect`, { ref: ref.trim() });
-      toast.success(`${c.title} qo'shildi`);
-      setRef("");
-      onAdded();
-    } catch (err) {
-      toast.error(err);
-    } finally {
-      setBusy(false);
-    }
+function Content({ contest }: { contest: Contest }) {
+  const writable = useCan()("channels.write");
+  const { modal, message } = App.useApp();
+  const { data, error, refetch } = useGet<Channel[]>(`/contests/${contest.id}/channels`);
+  const reorder = useAction((ids: number[]) => api.post(`/contests/${contest.id}/channels/reorder`, { ids }));
+  const remove = useAction((id: number) => api.del(`/channels/${id}`), { success: "Olib tashlandi" });
+  const toggle = useAction((v: { id: number; is_active: boolean }) => api.patch(`/channels/${v.id}`, { is_active: v.is_active }));
+  const verify = useAction((id: number) => api.post<{ ok: boolean; error?: string }>(`/channels/${id}/verify`), {
+    onSuccess: (r) => void (r.ok ? message.success("Bot kanalda administrator") : message.error(r.error ?? "Bot administrator emas")),
+  });
+  const move = (i: number, step: number) => {
+    const ids = data!.map((c) => c.id);
+    [ids[i], ids[i + step]] = [ids[i + step], ids[i]];
+    reorder.mutate(ids);
   };
-  const openBot = () => {
-    const url = botLink.data?.url;
-    if (!url) return;
-    const tg = getTelegram();
-    if (tg?.openTelegramLink) {
-      tg.openTelegramLink(url);
-      tg.close?.();
-    } else window.open(url, "_blank", "noopener");
-  };
-
   return (
-    <Card title="Kanal qo'shish" className="mb-6">
-      <Button className="w-full sm:w-auto" size="lg" icon={<Send className="h-4 w-4" />} onClick={openBot} disabled={!botLink.data}>
-        Botda tanlash (eng oson)
-      </Button>
-      <p className="mt-2 text-xs text-slate-500">Ro'yxatdan kanalni tanlaysiz yoki postini forward qilasiz. Yopiq kanallar uchun ham ishlaydi.</p>
-      <form onSubmit={add} className="mt-4 flex flex-wrap gap-2">
-        <Input className="min-w-0 flex-1 basis-52" placeholder="@kanal_nomi yoki https://t.me/kanal_nomi" aria-label="Kanal username yoki havolasi" value={ref} onChange={(e) => setRef(e.target.value)} />
-        <Button type="submit" variant="secondary" icon={<Plus className="h-4 w-4" />} loading={busy} disabled={ref.trim().length < 3}>Qo'shish</Button>
-      </form>
-    </Card>
-  );
-}
-
-export default function Channels() {
-  const { contest } = useContest();
-  const { can } = useAuth();
-  const toast = useToast();
-  const cid = contest?.id;
-  const { data, loading, reload } = useAsync(() => (cid ? api.get<Channel[]>(`/contests/${cid}/channels`) : Promise.resolve(null)), [cid]);
-  if (!contest) return <NeedContest />;
-  const writable = can("channels.write");
-
-  const move = async (idx: number, dir: -1 | 1) => {
-    if (!data) return;
-    const ids = data.map((c) => c.id);
-    const j = idx + dir;
-    if (j < 0 || j >= ids.length) return;
-    [ids[idx], ids[j]] = [ids[j], ids[idx]];
-    try {
-      await api.post(`/contests/${contest.id}/channels/reorder`, { ids });
-      reload();
-    } catch (e) {
-      toast.error(e);
-    }
-  };
-  const remove = async (c: Channel) => {
-    if (!window.confirm(`"${c.title}" o'chirilsinmi?`)) return;
-    try {
-      await api.del(`/channels/${c.id}`);
-      toast.success("O'chirildi");
-      reload();
-    } catch (e) {
-      toast.error(e);
-    }
-  };
-  const verify = async (c: Channel) => {
-    try {
-      const r = await api.post<{ ok: boolean; error?: string }>(`/channels/${c.id}/verify`);
-      if (r.ok) toast.success("Bot kanalda administrator ✓");
-      else toast.error(r.error ?? "Bot administrator emas");
-      reload();
-    } catch (e) {
-      toast.error(e);
-    }
-  };
-  const toggleActive = async (c: Channel) => {
-    try {
-      await api.patch(`/channels/${c.id}`, { is_active: !c.is_active });
-      reload();
-    } catch (e) {
-      toast.error(e);
-    }
-  };
-
-  return (
-    <>
-      <PageHeader
-        title="Majburiy kanallar"
-        subtitle={`${contest.title} — ishtirokchilar shu kanallarga obuna bo'lishi shart`}
-      />
-      {writable && <AddChannel key={contest.id} contestId={contest.id} onAdded={reload} />}
-      <Card>
-        {loading ? (
-          <Loading />
-        ) : !data || data.length === 0 ? (
+    <PageBody>
+      {writable && <AddChannel contestId={contest.id} />}
+      <Panel title={`Kanallar${data ? ` (${data.length})` : ""}`} subtitle="Ishtirokchilar shu kanallarga obuna bo'lishi shart">
+        {error && !data ? (
+          <ErrorState error={error} onRetry={() => void refetch()} />
+        ) : !data ? (
+          <Skeleton active />
+        ) : data.length === 0 ? (
           <EmptyState title="Kanal qo'shilmagan" text="Kanal bo'lmasa, obuna bosqichi o'tkazib yuboriladi." />
         ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="m-0 list-none divide-y divide-divider p-0">
             {data.map((c, i) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-3 py-3">
-                {writable && (
-                  <div className="flex flex-col">
-                    <button className="rounded p-0.5 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Yuqoriga"><ArrowUp className="h-3.5 w-3.5" /></button>
-                    <button className="rounded p-0.5 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800" disabled={i === data.length - 1} onClick={() => move(i, 1)} aria-label="Pastga"><ArrowDown className="h-3.5 w-3.5" /></button>
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{c.title}</p>
-                  <p className="truncate text-xs text-slate-500">
-                    {c.username ? `@${c.username}` : ""} 
-                    <a href={c.invite_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-brand-600">
-                      havola <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </p>
+              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary"><Megaphone size={18} strokeWidth={1.75} /></span>
+                <div className="min-w-0 flex-[1_1_180px]">
+                  <p className="m-0 truncate font-semibold text-heading">{c.title}</p>
+                  <a href={c.invite_url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 truncate text-xs text-primary no-underline">
+                    {c.username ? `@${c.username}` : "taklif havolasi"} <ExternalLink size={11} />
+                  </a>
                 </div>
-                {c.bot_is_admin === true && <Badge tone="green"><ShieldCheck className="h-3 w-3" /> Bot admin</Badge>}
-                {c.bot_is_admin === false && <Badge tone="red"><ShieldAlert className="h-3 w-3" /> Bot admin emas</Badge>}
-                <Badge tone={c.is_active ? "green" : "gray"}>{c.is_active ? "Faol" : "O'chirilgan"}</Badge>
-                {writable && (
-                  <div className="flex gap-1">
-                    <Button size="sm" variant="secondary" onClick={() => verify(c)}>Tekshirish</Button>
-                    <Button size="sm" variant="secondary" onClick={() => toggleActive(c)}>{c.is_active ? "O'chirish" : "Yoqish"}</Button>
-                    <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5 text-red-500" />} onClick={() => remove(c)} aria-label="O'chirish" />
+                {c.bot_is_admin !== null && <Badge tone={c.bot_is_admin ? "green" : "red"} dot>{c.bot_is_admin ? "Bot admin" : "Bot admin emas"}</Badge>}
+                {writable ? (
+                  <div className="flex items-center gap-1">
+                    <Tooltip title={c.is_active ? "Yoqilgan" : "O'chirilgan: tekshirilmaydi"}>
+                      <Switch size="small" aria-label={`${c.title}: faol`} checked={c.is_active} loading={toggle.isPending && toggle.variables?.id === c.id} onChange={(v) => toggle.mutate({ id: c.id, is_active: v })} />
+                    </Tooltip>
+                    <Button type="text" aria-label="Yuqoriga" icon={<ArrowUp size={16} />} disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)} />
+                    <Button type="text" aria-label="Pastga" icon={<ArrowDown size={16} />} disabled={i === data.length - 1 || reorder.isPending} onClick={() => move(i, 1)} />
+                    <Tooltip title="Bot huquqini tekshirish">
+                      <Button type="text" aria-label="Tekshirish" icon={<RefreshCw size={16} />} loading={verify.isPending && verify.variables === c.id} onClick={() => verify.mutate(c.id)} />
+                    </Tooltip>
+                    <Button
+                      type="text"
+                      danger
+                      aria-label="Olib tashlash"
+                      icon={<Trash2 size={16} />}
+                      onClick={() => void modal.confirm({ title: `${c.title} olib tashlansinmi?`, okText: "Olib tashlash", okButtonProps: { danger: true }, onOk: () => remove.mutateAsync(c.id).catch(() => undefined) })}
+                    />
                   </div>
+                ) : (
+                  <Badge tone={c.is_active ? "green" : "gray"}>{c.is_active ? "Faol" : "O'chirilgan"}</Badge>
                 )}
               </li>
             ))}
           </ul>
         )}
-      </Card>
-    </>
+      </Panel>
+    </PageBody>
   );
+}
+
+export default function Channels() {
+  return <WithContest>{(c) => <Content key={c.id} contest={c} />}</WithContest>;
 }
