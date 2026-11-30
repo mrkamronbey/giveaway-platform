@@ -2,7 +2,7 @@ import { Button } from "antd";
 import { MessageCircle } from "lucide-react";
 import { api } from "@/shared/api/client";
 import { useAction } from "@/shared/api/query";
-import { getTelegram } from "@/shared/lib/telegram";
+import { getTelegram, openTelegram } from "@/shared/lib/telegram";
 
 /** Opens the participant's Telegram profile. Without a username the bot sends the admin a profile link. */
 export function SendMessage({ id, username, name, block }: { id: number; username: string | null; name: string; block?: boolean }) {
@@ -22,10 +22,7 @@ export function SendMessage({ id, username, name, block }: { id: number; usernam
       onClick={(e) => {
         e.stopPropagation();
         if (!username) return byBot.mutate(id);
-        const url = `https://t.me/${username}`;
-        const tg = getTelegram();
-        if (tg?.openTelegramLink) tg.openTelegramLink(url);
-        else window.open(url, "_blank", "noopener");
+        openTelegram(username);
       }}
     >
       Xabar yozish

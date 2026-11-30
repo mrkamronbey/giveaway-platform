@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DbSession, can, client_ip, get_contest_or_404, paginate_params, require
 from app.api.routers.participants import build_query
@@ -81,6 +82,11 @@ async def draw_pool(contest_id: int, session: DbSession, _: AdminUser = require(
     return [{**mini_participant(p), "valid_referrals": p.valid_referrals_count} for p in rows]
 
 
+async def _out(session: AsyncSession, draw: WinnerDraw, admin: AdminUser) -> DrawOut:
+    congrats = await draw_service.congratulations(session, draw)
+    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE), congrats=congrats)
+
+
 @router.post("/contests/{contest_id}/draws", response_model=DrawOut, status_code=status.HTTP_201_CREATED)
 async def start_draw(contest_id: int, data: DrawIn, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
     await log_action(session, "draw.started", admin_id=admin.id, entity_type="contest", entity_id=contest_id,
@@ -92,13 +98,13 @@ async def start_draw(contest_id: int, data: DrawIn, request: Request, session: D
         raise HTTPException(status.HTTP_409_CONFLICT, f"Bu konkurs uchun g'oliblar allaqachon aniqlangan (draw #{exc.args[0]})") from exc
     except draw_service.DrawRejected as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE))
+    return await _out(session, draw, admin)
 
 
 @router.get("/contests/{contest_id}/draws", response_model=list[DrawOut])
 async def list_draws(contest_id: int, session: DbSession, admin: AdminUser = require(P.WINNERS_READ)) -> list[DrawOut]:
     rows = (await session.scalars(select(WinnerDraw).where(WinnerDraw.contest_id == contest_id).order_by(WinnerDraw.id.desc()))).unique().all()
-    return [draw_out(d, show_phone=can(admin, P.PARTICIPANTS_PHONE)) for d in rows]
+    return [await _out(session, d, admin) for d in rows]
 
 
 async def _get_draw(session, draw_id: int) -> WinnerDraw:
@@ -110,13 +116,13 @@ async def _get_draw(session, draw_id: int) -> WinnerDraw:
 
 @router.get("/draws/{draw_id}", response_model=DrawOut)
 async def get_draw(draw_id: int, session: DbSession, admin: AdminUser = require(P.WINNERS_READ)) -> DrawOut:
-    return draw_out(await _get_draw(session, draw_id), show_phone=can(admin, P.PARTICIPANTS_PHONE))
+    return await _out(session, await _get_draw(session, draw_id), admin)
 
 
 @router.post("/draws/{draw_id}/confirm", response_model=DrawOut)
 async def confirm(draw_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
     draw = await draw_service.confirm_draw(session, await _get_draw(session, draw_id), admin.id, client_ip(request))
-    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE))
+    return await _out(session, draw, admin)
 
 
 @router.get("/draws/{draw_id}/verify", response_model=dict)

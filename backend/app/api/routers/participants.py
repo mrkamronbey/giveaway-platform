@@ -12,7 +12,7 @@ from app.api.deps import DbSession, can, client_ip, get_contest_or_404, paginate
 from app.api.serializers import mini_participant, participant_out
 from app.core import permissions as P
 from app.models import AdminUser, Contest, ContestParticipant, Referral, ReferralStatus, User
-from app.schemas import BlockIn, Message, Page, ParticipantOut
+from app.schemas import BlockIn, ContactIn, Message, Page, ParticipantOut
 from app.services import export_service, rules
 from app.services.audit import log_action
 from app.services.referral_service import set_participant_blocked
@@ -207,10 +207,11 @@ async def participant_detail(participant_id: int, session: DbSession, admin: Adm
 
 @router.post("/participants/{participant_id}/contact", response_model=Message)
 async def contact_participant(
-    participant_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.PARTICIPANTS_READ)
+    participant_id: int, request: Request, session: DbSession, data: ContactIn | None = None,
+    admin: AdminUser = require(P.PARTICIPANTS_READ),
 ) -> Message:
     """Send the admin a profile link: users without a username have no t.me link,
-    and Mini Apps cannot open tg://user links themselves."""
+    and Mini Apps cannot open tg://user links themselves. ``text`` is a ready message to copy."""
     p = await session.get(ContestParticipant, participant_id)
     if p is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ishtirokchi topilmadi")
@@ -219,6 +220,8 @@ async def contact_participant(
     name = html.escape(p.full_name or p.user.first_name or str(p.user.telegram_id))
     url = f"tg://user?id={p.user.telegram_id}"
     text = f'👤 <a href="{url}">{name}</a>\n🆔 <code>{p.user.telegram_id}</code>\n\nXabar yozish uchun ism ustiga bosing.'
+    if data:
+        text += f"\n\nMatndan nusxa olish uchun ustiga bosing:\n<code>{html.escape(data.text, quote=False)}</code>"
     chat_id = admin.telegram_id
     await session.close()  # no pooled connection while waiting on Telegram
     send = request.app.state.telegram.send_message

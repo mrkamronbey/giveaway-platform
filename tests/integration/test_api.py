@@ -173,6 +173,15 @@ async def test_draw_endpoint(client, checker):
     assert len(draw["winners"]) == 2
     assert (await client.post(f"/api/contests/{c.id}/draws", headers=h, json={})).status_code == 409
     assert (await client.get(f"/api/draws/{draw['id']}/verify", headers=h)).json()["valid"] is True
+    # Every winner carries a ready plain-text congratulation, on each endpoint that returns the draw.
+    for w in draw["winners"]:
+        assert w["full_name"] in w["congrats_text"] and c.title in w["congrats_text"] and "{" not in w["congrats_text"]
+    put = {"contest_id": c.id, "key": "winner_congrats", "text": "{winner_position}) {full_name} & <3 {first_name}"}
+    assert (await client.put("/api/messages", headers=h, json=put)).status_code == 200  # plain text: "<" is fine
+    again = (await client.get(f"/api/draws/{draw['id']}", headers=h)).json()
+    listed = (await client.get(f"/api/contests/{c.id}/draws", headers=h)).json()[0]
+    for w in (*again["winners"], *listed["winners"]):
+        assert w["congrats_text"].startswith(f"{w['position']}) {w['full_name']} & <3 ")
     confirmed = await client.post(f"/api/draws/{draw['id']}/confirm", headers=h)
     assert confirmed.json()["status"] == "CONFIRMED"
     pdf = await client.get(f"/api/draws/{draw['id']}/export", headers=h, params={"format": "pdf"})

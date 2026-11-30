@@ -179,6 +179,14 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
             "5. G'oliblar konkurs yakunida tasodifiy tarzda aniqlanadi."
         ),
     },
+    "winner_congrats": {
+        "title": "G'olibga tabrik («Tabriklash» tugmasi, admin o'zi yuboradi)",
+        "text": (
+            "Assalomu alaykum, {full_name}! 🎉\n\n"
+            "Sizni chin dildan tabriklaymiz! Siz «{contest_title}» g'olibi bo'ldingiz. 🏆\n\n"
+            "Sovg'angizni topshirishimiz uchun shu xabarga javob yozing."
+        ),
+    },
     "not_registered": {
         "title": "Hali ro'yxatdan o'tmagan",
         "text": "Siz hali ro'yxatdan o'tmagansiz. Boshlash uchun /start bosing.",

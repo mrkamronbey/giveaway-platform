@@ -288,6 +288,10 @@ class BlockIn(BaseModel):
     reason: str | None = Field(default=None, max_length=255)
 
 
+class ContactIn(BaseModel):
+    text: str = Field(min_length=1, max_length=3500)
+
+
 class ReferralOut(BaseModel):
     id: int
     contest_id: int
@@ -326,6 +330,7 @@ class WinnerOut(BaseModel):
     phone: str | None
     avatar_url: str | None
     valid_referrals: int
+    congrats_text: str = ""
 
 
 class DrawOut(BaseModel):

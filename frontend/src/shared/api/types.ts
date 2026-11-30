@@ -136,6 +136,8 @@ export interface Winner {
   phone: string | null;
   avatar_url: string | null;
   valid_referrals: number;
+  /** Plain text the admin sends from their own account. */
+  congrats_text: string;
 }
 
 export interface Draw {

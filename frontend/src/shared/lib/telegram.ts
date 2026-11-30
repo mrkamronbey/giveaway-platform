@@ -10,10 +10,38 @@ export interface TelegramWebApp {
   setBackgroundColor?: (color: string) => void;
   disableVerticalSwipes?: () => void;
   isVersionAtLeast?: (version: string) => boolean;
+  isFullscreen?: boolean;
+  requestFullscreen?: () => void;
+  exitFullscreen?: () => void;
+  BackButton?: { show: () => void; hide: () => void; onClick: (f: () => void) => void; offClick: (f: () => void) => void };
+  HapticFeedback?: { impactOccurred: (style: "light" | "medium" | "heavy") => void; notificationOccurred: (type: "success") => void; selectionChanged: () => void };
 }
 
 /** The Mini App, or null in an ordinary browser (the script loads there too, without initData). */
 export function getTelegram(): TelegramWebApp | null {
   const tg = (window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp;
   return tg?.initData ? tg : null;
+}
+
+/** Opens a t.me link inside Telegram, or in a new tab of an ordinary browser. */
+export function openTelegram(path: string) {
+  const url = `https://t.me/${path}`;
+  const tg = getTelegram();
+  if (tg?.openTelegramLink) tg.openTelegramLink(url);
+  else window.open(url, "_blank", "noopener");
+}
+
+/** Must be called from a click. Returns the way back. Where it is unsupported (iPhone browsers) nothing happens. */
+export function enterFullscreen(): () => void {
+  const tg = getTelegram();
+  if (tg) {
+    if (!tg.isVersionAtLeast?.("8.0") || tg.isFullscreen) return () => undefined;
+    tg.requestFullscreen?.();
+    return () => tg.exitFullscreen?.();
+  }
+  if (document.fullscreenElement) return () => undefined;
+  void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  return () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  };
 }

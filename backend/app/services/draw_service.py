@@ -15,7 +15,9 @@ from app.models import (
 )
 from app.services import draw_algorithm, rules
 from app.services.audit import log_action
+from app.services.message_service import load_messages
 from app.services.referral_service import now_utc
+from app.services.templating import render_template
 
 
 class DrawConflict(Exception):
@@ -123,6 +125,31 @@ async def confirm_draw(session: AsyncSession, draw: WinnerDraw, admin_id: int, i
     await log_action(session, "draw.confirmed", admin_id=admin_id, entity_type="draw", entity_id=draw.id, ip_address=ip)
     await session.commit()
     return draw
+
+
+async def congratulations(session: AsyncSession, draw: WinnerDraw) -> dict[int, str]:
+    """Ready-made plain text for every winner; the admin sends it from their own account."""
+    contest = await session.get(Contest, draw.contest_id)
+    if contest is None:
+        return {}
+    template = (await load_messages(session, contest.id, contest.language)).get("winner_congrats", "")
+    return {
+        w.participant_id: render_template(
+            template,
+            {
+                "first_name": w.participant.user.first_name,
+                "full_name": w.participant.full_name or w.participant.user.first_name,
+                "username": f"@{w.participant.user.username}" if w.participant.user.username else "",
+                "contest_title": contest.title,
+                "winner_position": w.position,
+                "valid_referrals": w.valid_referrals_at_draw,
+                "minimum_referrals": draw.min_referrals_at_draw,
+                "total_participants": draw.total_participants,
+            },
+            escape=False,
+        )
+        for w in draw.winners
+    }
 
 
 def verify_draw(draw: WinnerDraw) -> dict:

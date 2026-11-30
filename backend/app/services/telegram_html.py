@@ -39,5 +39,5 @@ def html_error(text: str) -> str | None:
 
 
 def is_html_message(key: str) -> bool:
-    """Button labels, the share text and status snippets are sent as plain text."""
-    return not key.startswith(("button_", "eligible_")) and key != "share_text"
+    """Button labels, status snippets and the texts people send themselves are plain text."""
+    return not key.startswith(("button_", "eligible_")) and key not in ("share_text", "winner_congrats")

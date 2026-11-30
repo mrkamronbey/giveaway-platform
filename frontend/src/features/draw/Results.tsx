@@ -1,8 +1,8 @@
 import { App, Button, Modal, Skeleton } from "antd";
-import { CheckCircle2, Download, FileText, Fingerprint, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Download, FileText, Fingerprint, Play, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useCan } from "@/entities/session";
-import { SendMessage } from "@/features/send-message";
+import { CongratulateButton } from "@/features/congratulate";
 import { api, download } from "@/shared/api/client";
 import { errorText, useAction, useGet } from "@/shared/api/query";
 import type { Draw } from "@/shared/api/types";
@@ -37,7 +37,7 @@ function Audit({ draw }: { draw: Draw }) {
   );
 }
 
-export function Results({ draw }: { draw: Draw }) {
+export function Results({ draw, replaying, onReplay }: { draw: Draw; replaying: boolean; onReplay: () => void }) {
   const can = useCan();
   const { modal, message } = App.useApp();
   const [audit, setAudit] = useState(false);
@@ -63,6 +63,7 @@ export function Results({ draw }: { draw: Draw }) {
             <Button icon={<FileText size={16} />} onClick={() => save("pdf")}>PDF</Button>
           </>
         )}
+        <Button icon={<Play size={16} />} loading={replaying} onClick={onReplay}>Qayta ko'rsatish</Button>
         <Button icon={<Fingerprint size={16} />} onClick={() => setAudit(true)}>Audit</Button>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
@@ -72,14 +73,14 @@ export function Results({ draw }: { draw: Draw }) {
               <span className={cx("flex size-8 shrink-0 items-center justify-center rounded-full font-bold", place(w.position))}>{w.position}</span>
               <Avatar src={w.avatar_url} name={displayName(w)} size={44} />
               <div className="min-w-0 flex-1">
-                <p className="m-0 truncate font-bold text-heading">{displayName(w)}</p>
+                <p className="m-0 font-bold break-words text-heading">{displayName(w)}</p>
                 <p className="m-0 truncate text-xs text-muted">{w.username ? `@${w.username} · ` : ""}ID {w.telegram_id}</p>
                 {w.phone && <p className="m-0 text-xs text-muted">{w.phone}</p>}
               </div>
               <Badge tone="green">{w.valid_referrals} taklif</Badge>
             </div>
             <div className="mt-3">
-              <SendMessage id={w.participant_id} username={w.username} name={displayName(w)} block />
+              <CongratulateButton drawId={draw.id} winner={w} />
             </div>
           </div>
         ))}

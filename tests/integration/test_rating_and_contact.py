@@ -161,6 +161,11 @@ async def test_contact_link(client, checker, monkeypatch):  # noqa: F811
     assert (await client.post(url, headers=h)).status_code == 200
     chat, text, kw = sent[-1]
     assert chat == 777 and "tg://user?id=1" in text and "Ism &lt;1&gt;" in text and kw["reply_markup"]
+    assert "<code>" not in text.split("\n\n")[-1]
+    assert (await client.post(url, headers=h, json={"text": "A & <b>\nqator"})).status_code == 200
+    assert sent[-1][1].endswith("<code>A &amp; &lt;b&gt;\nqator</code>")
+    assert (await client.post(url, headers=h, json={"text": ""})).status_code == 422
+    assert (await client.post(url, headers=h, json={"text": "x" * 3501})).status_code == 422
     refuse[:] = [True]  # privacy settings: button refused, plain mention delivered
     assert (await client.post(url, headers=h)).status_code == 200 and not sent[-1][2]
     refuse[:] = [True, True]

@@ -84,7 +84,7 @@ def mini_participant(p: ContestParticipant) -> dict:
     }
 
 
-def draw_out(draw: WinnerDraw, *, show_phone: bool, show_seed: bool = True) -> DrawOut:
+def draw_out(draw: WinnerDraw, *, show_phone: bool, show_seed: bool = True, congrats: dict[int, str] | None = None) -> DrawOut:
     winners = []
     for w in sorted(draw.winners, key=lambda x: x.position):
         p = w.participant
@@ -99,6 +99,7 @@ def draw_out(draw: WinnerDraw, *, show_phone: bool, show_seed: bool = True) -> D
                 phone=p.phone if show_phone else mask_phone(p.phone),
                 avatar_url=avatar_url(p.user.telegram_id),
                 valid_referrals=w.valid_referrals_at_draw,
+                congrats_text=(congrats or {}).get(p.id, ""),
             )
         )
     return DrawOut(

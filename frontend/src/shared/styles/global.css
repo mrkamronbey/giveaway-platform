@@ -136,6 +136,7 @@ button:not(:disabled),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /* Not a tiny duration: that would animate "all" on every element, and popups measured meanwhile open off screen. */
+    transition: none !important;
   }
 }
