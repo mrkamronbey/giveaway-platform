@@ -105,7 +105,7 @@ export default function Dashboard() {
         <StatCard label="Kutilayotgan" value={fmtNum(s.pending_referrals)} hint="ro'yxatdan o'tmagan" icon={<Activity className="h-5 w-5" />} tone="amber" />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card title="Kunlik ro'yxatdan o'tishlar (14 kun)" className="lg:col-span-2">
           <TrendChart data={data.regs} name="Ro'yxatdan o'tganlar" />
         </Card>

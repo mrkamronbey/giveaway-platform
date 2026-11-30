@@ -188,7 +188,7 @@ function Leaderboard({ contestId }: { contestId: number }) {
   );
 }
 
-function FinalResults({ draw, onChange, compact }: { draw: Draw; onChange: (d: Draw) => void; compact?: boolean }) {
+function FinalResults({ draw, onChange }: { draw: Draw; onChange: (d: Draw) => void }) {
   const { can } = useAuth();
   const toast = useToast();
   const [verifyOpen, setVerifyOpen] = useState(false);
@@ -225,7 +225,7 @@ function FinalResults({ draw, onChange, compact }: { draw: Draw; onChange: (d: D
           <Button variant="secondary" size="sm" icon={<Fingerprint className="h-4 w-4" />} onClick={() => setVerifyOpen(true)}>Audit</Button>
         </div>
       </div>
-      <div className={`grid gap-3 ${compact ? "" : "sm:grid-cols-2 lg:grid-cols-3"}`}>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {draw.winners.map((w) => (
           <motion.div key={w.participant_id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: w.position * 0.06 }} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3">
             <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-black ${w.position === 1 ? "bg-amber-400 text-amber-950" : w.position === 2 ? "bg-slate-300 text-slate-900" : w.position === 3 ? "bg-orange-400 text-orange-950" : "bg-white/10 text-white"}`}>{w.position}</span>
@@ -261,7 +261,7 @@ function FinalResults({ draw, onChange, compact }: { draw: Draw; onChange: (d: D
   );
 }
 
-export default function WinnerSelection({ contestId, compact = false }: { contestId: number; compact?: boolean }) {
+export default function WinnerSelection({ contestId }: { contestId: number }) {
   const { can } = useAuth();
   const toast = useToast();
   const summary = useAsync(() => api.get<EligibleSummary>(`/contests/${contestId}/eligible`), [contestId]);
@@ -335,7 +335,7 @@ export default function WinnerSelection({ contestId, compact = false }: { contes
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-300">G'olibni aniqlash</p>
               <h2 className="mt-1 text-2xl font-extrabold sm:text-3xl">{s.contest_title}</h2>
             </div>
-            <div className={`grid grid-cols-2 gap-2 ${compact ? "" : "sm:grid-cols-4"}`}>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
                 ["Ishtirokchilar", s.total_participants],
                 ["Da'vogarlar", s.eligible_count],
@@ -423,7 +423,7 @@ export default function WinnerSelection({ contestId, compact = false }: { contes
 
             {phase === "done" && draw && (
               <motion.div key="done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                <FinalResults draw={draw} onChange={setDraw} compact={compact} />
+                <FinalResults draw={draw} onChange={setDraw} />
               </motion.div>
             )}
           </AnimatePresence>

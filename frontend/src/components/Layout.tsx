@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import clsx from "clsx";
@@ -6,6 +6,7 @@ import {
   BarChart3, Gift, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquareText, Moon, ScrollText, Settings, Share2, ShieldCheck, Sun, Trophy, Users, X,
 } from "lucide-react";
 import { useAuth, useContest, useTheme } from "../context/app";
+import { getTelegram } from "../lib/telegram";
 import { contestStatusLabel, contestStatusTone } from "../lib/format";
 import { Badge } from "./ui";
 
@@ -32,6 +33,7 @@ const NAV: NavItem[] = [
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can, admin, logout } = useAuth();
+  const tg = getTelegram(); // signing out there would just sign back in
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-5 py-5">
@@ -70,7 +72,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <p className="truncate text-sm font-medium">{admin?.full_name || admin?.username}</p>
             <p className="text-xs text-slate-500">{admin?.role_title}</p>
           </div>
-          <button onClick={logout} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800" title="Chiqish">
+          <button onClick={() => (tg?.close ? tg.close() : logout())} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800" title={tg ? "Yopish" : "Chiqish"} aria-label={tg ? "Yopish" : "Chiqish"}>
             <LogOut className="h-4 w-4" />
           </button>
         </div>
@@ -111,6 +113,15 @@ export default function Layout() {
   const [open, setOpen] = useState(false);
   const { theme, toggle } = useTheme();
   const location = useLocation();
+  useEffect(() => {
+    const tg = getTelegram();
+    const color = theme === "dark" ? "#020617" : "#ffffff";
+    tg?.setHeaderColor?.(color);
+    tg?.setBackgroundColor?.(color);
+  }, [theme]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
   return (
     <div className="min-h-screen lg:pl-64">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-950/80 lg:block">

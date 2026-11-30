@@ -75,13 +75,13 @@ export default function Messages() {
         title="Bot xabarlari"
         subtitle="Barcha bot matnlari shu yerda tahrirlanadi. Konkursga xos matn global matndan ustun turadi."
         actions={
-          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
+          <div className="inline-flex min-w-0 max-w-full rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
             {(["contest", "global"] as Scope[]).map((s) => (
               <button
                 key={s}
                 disabled={s === "contest" && !contest}
                 onClick={() => setScope(s)}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${scope === s ? "bg-brand-600 text-white" : "text-slate-600 dark:text-slate-300"}`}
+                className={`min-w-0 truncate rounded-md px-3 py-1.5 text-sm font-medium transition ${scope === s ? "bg-brand-600 text-white" : "text-slate-600 dark:text-slate-300"}`}
               >
                 {s === "contest" ? `Konkurs: ${contest?.title ?? "—"}` : "Global (barcha konkurslar)"}
               </button>
@@ -89,7 +89,7 @@ export default function Messages() {
           </div>
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_1fr]">
         <Card className="lg:sticky lg:top-20 lg:self-start">
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
@@ -116,7 +116,7 @@ export default function Messages() {
           )}
         </Card>
         {selected ? (
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             <Card
               title={selected.title}
               actions={

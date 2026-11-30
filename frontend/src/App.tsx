@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import { Loading } from "./components/ui";
 import { AuthProvider, ContestProvider, ThemeProvider, ToastProvider, useAuth } from "./context/app";
+import { getTelegram } from "./lib/telegram";
 import Login from "./pages/Login";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -21,7 +22,7 @@ const WebApp = lazy(() => import("./webapp/WebApp"));
 function Protected({ children }: { children: ReactNode }) {
   const { admin, loading } = useAuth();
   if (loading) return <Loading />;
-  if (!admin) return <Navigate to="/login" replace />;
+  if (!admin) return <Navigate to={getTelegram() ? "/webapp" : "/login"} replace />;
   return <>{children}</>;
 }
 
