@@ -100,6 +100,14 @@ class FakeTelegramSession(BaseSession):
         self.calls.clear()
 
 
+WELCOME = (
+    "Assalomu alaykum, hurmatli kitobxon!\n\n100+ ta kitob loyihasiga xush kelibsiz! ✨\n\n"
+    "Loyihada qatnashish va g‘oliblik imkoniyatini qo‘lga kiritish uchun quyidagi kanallarga obuna bo‘ling 👇"
+)
+ASK_NAME = "G'olib bo'lish imkoniyatiga ega bo'lish uchun ism va familiyangizni kiriting:\n\nMasalan: Aliyev Vali👇"
+CONFIRMED = f"Baraka toping, obuna tasdiqlandi! ✅\n\n{ASK_NAME}"
+WELCOME_SUBSCRIBED = f"Assalomu alaykum, hurmatli kitobxon!\n\n100+ ta kitob loyihasiga xush kelibsiz! ✨\n\n{ASK_NAME}"
+
 MENU = ["👥 Do'st taklif qilish", "🏆 Umumiy reyting", "📊 Mening natijam", "📜 Qoidalar", "ℹ️ Yordam"]
 
 _DISPATCHER = None
@@ -192,7 +200,7 @@ async def test_full_registration_flow_and_referrals(tg):
     # /start → welcome with one button per channel + "check subscription"
     await tg.text(1, "/start")
     welcome = tg.session.sent(1)[-1]
-    assert "Assalomu alaykum, U1" in welcome.text and "Test konkurs" in welcome.text
+    assert welcome.text == WELCOME
     kb = welcome.reply_markup
     assert isinstance(kb, InlineKeyboardMarkup)
     assert [b[0].url for b in kb.inline_keyboard[:2]] == ["https://t.me/chan_one", "https://t.me/chan_two"]
@@ -212,8 +220,8 @@ async def test_full_registration_flow_and_referrals(tg):
     tg.session.clear()
     await tg.callback(1, f"chk:{c.id}")
     assert any(isinstance(m, EditMessageReplyMarkup) for m in tg.session.calls)
-    assert "barcha kanallarga obuna bo'ldingiz" in tg.session.sent(1)[-2].text
-    assert "ism va familiyangizni" in tg.session.last_text(1)
+    (confirmed,) = tg.session.sent(1)  # one message: confirmation and the question together
+    assert confirmed.text == CONFIRMED
 
     # invalid then valid name
     await tg.text(1, "a")
@@ -298,8 +306,74 @@ async def test_subscription_check_on_message_older_than_48h(tg):
     assert not any(isinstance(m, EditMessageText) for m in tg.session.calls)
     tg.subscribe(3)
     await tg.callback(3, f"chk:{c.id}", inaccessible=True)
-    assert "ism va familiyangizni" in tg.session.last_text(3)
+    assert tg.session.last_text(3) == CONFIRMED
     assert (await _participant(3)).step == StepName.FULL_NAME
+
+
+async def test_start_when_already_subscribed(tg):
+    await create_contest()
+    tg.subscribe(1)
+    await tg.text(1, "/start")
+    assert [m.text for m in tg.session.sent(1)] == [WELCOME_SUBSCRIBED]
+    await tg.text(1, "/start")  # pressed again before answering
+    assert tg.session.last_text(1) == WELCOME_SUBSCRIBED
+    await tg.text(1, "Aliyev Vali")
+    assert (await _participant(1)).full_name == "Aliyev Vali"
+    # the name is already known: /start continues with the contact, it is not asked again
+    await tg.text(1, "/start")
+    assert tg.session.sent(1)[-1].reply_markup.keyboard[0][0].request_contact
+
+
+async def test_start_after_leaving_a_channel_shows_the_channels_again(tg):
+    c = await create_contest()
+    tg.subscribe(1)
+    await tg.text(1, "/start")
+    await tg.text(1, "Aliyev Vali")
+    tg.session.members.discard((CHATS[0], 1))
+    await tg.text(1, "/start")
+    assert tg.session.last_text(1) == WELCOME
+    tg.subscribe(1)
+    tg.session.clear()
+    await tg.callback(1, f"chk:{c.id}")
+    (ask,) = tg.session.sent(1)  # the name is known, so only the contact is requested
+    assert ask.reply_markup.keyboard[0][0].request_contact
+
+
+async def test_subscribed_to_only_some_channels(tg):
+    await create_contest()
+    tg.session.members.add((CHATS[0], 1))
+    await tg.text(1, "/start")
+    assert tg.session.last_text(1) == WELCOME and (await _participant(1)).step == StepName.SUBSCRIBE
+
+
+async def test_start_when_channels_cannot_be_checked(tg, monkeypatch):
+    async def unknown(*_):
+        return None
+
+    monkeypatch.setattr(flow, "make_checker", lambda _bot: unknown)
+    await create_contest()
+    await tg.text(1, "/start")
+    assert tg.session.last_text(1) == WELCOME and (await _participant(1)).step == StepName.SUBSCRIBE
+
+
+async def test_start_without_channels_goes_straight_to_the_name(tg):
+    await create_contest(channels=[])
+    await tg.text(1, "/start")
+    assert [m.text for m in tg.session.sent(1)] == [WELCOME_SUBSCRIBED]
+
+
+async def test_greetings_carry_the_banner(tg, monkeypatch):
+    from app.models import Contest
+
+    monkeypatch.setattr(get_settings(), "PUBLIC_BASE_URL", "https://example.uz")
+    c = await create_contest()
+    async with SessionLocal() as s:
+        (await s.get(Contest, c.id)).banner_url = "/media/banners/x.png"
+        await s.commit()
+    await tg.text(1, "/start")
+    tg.subscribe(2)
+    await tg.text(2, "/start")
+    assert [m.caption for m in tg.session.calls if isinstance(m, SendPhoto)] == [WELCOME, WELCOME_SUBSCRIBED]
 
 
 async def test_start_without_contest_and_unknown_user(tg):
@@ -324,12 +398,12 @@ async def test_admin_start_opens_the_panel(tg, monkeypatch):
     # an admin can still go through the participant flow with a referral link
     tg.session.clear()
     await tg.text(77, "/start AbCdEf2345")
-    assert "Botimizga xush kelibsiz" in tg.session.last_text(77)
+    assert "xush kelibsiz" in tg.session.last_text(77)
 
     # everybody else gets the normal flow; /admin no longer exists
     tg.session.clear()
     await tg.text(78, "/start")
-    assert "Botimizga xush kelibsiz" in tg.session.last_text(78)
+    assert "xush kelibsiz" in tg.session.last_text(78)
     await tg.text(78, "/admin")
     assert not any("Admin" in m.text for m in tg.session.sent(78))
     assert not any(isinstance(m, SetChatMenuButton) for m in tg.session.calls)
@@ -353,7 +427,7 @@ async def test_disabled_admin_is_a_normal_user(tg, monkeypatch):
         await s.commit()
     await create_contest()
     await tg.text(77, "/start")
-    assert "Botimizga xush kelibsiz" in tg.session.last_text(77)
+    assert "xush kelibsiz" in tg.session.last_text(77)
 
 
 async def test_buttons_replace_commands(tg):

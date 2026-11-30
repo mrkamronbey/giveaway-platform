@@ -49,9 +49,8 @@ def not_accepting_key(contest: Contest) -> str:
     return "no_active_contest"
 
 
-async def send_welcome(message: Message | InaccessibleMessage, ctx: Ctx, contest: Contest, channels) -> None:
-    kb = channels_keyboard(ctx, channels, contest.id)
-    text = ctx.t("welcome")
+async def send_intro(message: Message | InaccessibleMessage, contest: Contest, text: str, kb) -> None:
+    """A greeting, with the contest banner when there is one."""
     base = get_settings().PUBLIC_BASE_URL.rstrip("/")
     if contest.banner_url and base and len(text) <= 1024:
         try:
@@ -60,6 +59,22 @@ async def send_welcome(message: Message | InaccessibleMessage, ctx: Ctx, contest
         except TelegramBadRequest as exc:
             log.info("banner send failed, falling back to text: %s", exc)
     await message.answer(text, reply_markup=kb)
+
+
+async def send_welcome(message: Message | InaccessibleMessage, ctx: Ctx, contest: Contest, channels) -> None:
+    await send_intro(message, contest, ctx.t("welcome"), channels_keyboard(ctx, channels, contest.id))
+
+
+async def greet(message: Message, bot: Bot, session: AsyncSession, contest: Contest, participant: ContestParticipant, user: User) -> None:
+    """/start of somebody not registered yet: channels to join, or straight to the name."""
+    result = await verify(bot, session, participant, contest, user.telegram_id)
+    ctx = await make_ctx(session, contest, participant, user)
+    if not result.subscribed:
+        await send_welcome(message, ctx, contest, await rs.get_active_channels(session, contest.id))
+    elif StepName(participant.step) == StepName.FULL_NAME:
+        await send_intro(message, contest, ctx.t("welcome_subscribed"), ReplyKeyboardRemove())
+    else:
+        await route_step(message, session, contest, participant, user)
 
 
 async def route_step(message: Message | InaccessibleMessage, session: AsyncSession, contest: Contest, participant: ContestParticipant, user: User) -> None:

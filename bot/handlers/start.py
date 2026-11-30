@@ -4,14 +4,14 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Contest, StepName
 from app.services import referral_service as rs
 from app.services.settings_service import get_setting
 from bot.context import make_ctx
-from bot.handlers.flow import accepts, load_user, not_accepting_key, route_step, verify
+from bot.handlers.flow import accepts, greet, load_user, not_accepting_key, route_step, verify
 from bot.keyboards.builders import channels_keyboard
 
 router = Router(name="start")
@@ -19,7 +19,7 @@ router.message.filter(F.chat.type == "private")
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, command: CommandObject, session: AsyncSession, state: FSMContext) -> None:
+async def cmd_start(message: Message, command: CommandObject, session: AsyncSession, state: FSMContext, bot: Bot) -> None:
     await state.clear()  # an admin may come here while adding channels
     tg = message.from_user
     if tg is None or tg.is_bot:
@@ -62,7 +62,10 @@ async def cmd_start(message: Message, command: CommandObject, session: AsyncSess
     if participant.is_blocked:
         await message.answer((await make_ctx(session, contest, participant, user)).t("blocked"))
         return
-    await route_step(message, session, contest, participant, user)
+    if registered:
+        await route_step(message, session, contest, participant, user)
+    else:
+        await greet(message, bot, session, contest, participant, user)
 
 
 @router.callback_query(F.data.startswith("chk:"))
@@ -101,12 +104,13 @@ async def check_subscription(callback: CallbackQuery, session: AsyncSession, bot
         await message.answer(text, reply_markup=kb)
         return
 
-    await callback.answer(ctx.raw("subscription_ok")[:190])
+    await callback.answer("✅")
     if isinstance(message, Message):
         try:
             await message.edit_reply_markup(reply_markup=None)
         except TelegramBadRequest:
             pass
-    if StepName(participant.step) != StepName.DONE:
-        await message.answer(ctx.t("subscription_ok"))
+    if StepName(participant.step) == StepName.FULL_NAME:  # this text already asks for the name
+        await message.answer(ctx.t("subscription_ok"), reply_markup=ReplyKeyboardRemove())
+        return
     await route_step(message, session, contest, participant, user)

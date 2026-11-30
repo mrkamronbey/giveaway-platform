@@ -4,12 +4,21 @@ from __future__ import annotations
 
 DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     "welcome": {
-        "title": "Xush kelibsiz xabari (kanallar ro'yxati bilan)",
+        "title": "Start: hali obuna bo'lmagan (kanallar ro'yxati bilan)",
         "text": (
-            "Assalomu alaykum, {first_name}! 👋\n"
-            "Botimizga xush kelibsiz!\n\n"
-            "<b>{contest_title}</b> loyihasida qatnashish uchun quyidagi kanallarga obuna bo'ling, "
-            "so'ng <b>«Obunani tekshirish»</b> tugmasini bosing."
+            "Assalomu alaykum, hurmatli kitobxon!\n\n"
+            "100+ ta kitob loyihasiga xush kelibsiz! ✨\n\n"
+            "Loyihada qatnashish va g‘oliblik imkoniyatini qo‘lga kiritish uchun "
+            "quyidagi kanallarga obuna bo‘ling 👇"
+        ),
+    },
+    "welcome_subscribed": {
+        "title": "Start: allaqachon obuna bo'lgan (ism so'raydi)",
+        "text": (
+            "Assalomu alaykum, hurmatli kitobxon!\n\n"
+            "100+ ta kitob loyihasiga xush kelibsiz! ✨\n\n"
+            "G'olib bo'lish imkoniyatiga ega bo'lish uchun ism va familiyangizni kiriting:\n\n"
+            "Masalan: Aliyev Vali👇"
         ),
     },
     "button_subscribe_channel": {"title": "Kanal tugmasi", "text": "➕ {channel_title}"},
@@ -18,8 +27,15 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
         "title": "Obuna to'liq emas",
         "text": "❗ Siz hali quyidagi kanallarga obuna bo'lmagansiz:\n\n{missing_channels}\n\nObuna bo'lib, qaytadan tekshiring.",
     },
-    "subscription_ok": {"title": "Obuna tasdiqlandi", "text": "🎉 Tabriklaymiz! Siz barcha kanallarga obuna bo'ldingiz."},
-    "ask_full_name": {"title": "Ism-familiya so'rash", "text": "✍️ Iltimos, ism va familiyangizni kiriting:"},
+    "subscription_ok": {
+        "title": "Obuna tasdiqlandi (ism so'raydi)",
+        "text": (
+            "Baraka toping, obuna tasdiqlandi! ✅\n\n"
+            "G'olib bo'lish imkoniyatiga ega bo'lish uchun ism va familiyangizni kiriting:\n\n"
+            "Masalan: Aliyev Vali👇"
+        ),
+    },
+    "ask_full_name": {"title": "Ism-familiya so'rash (qayta kiritishda)", "text": "✍️ Iltimos, ism va familiyangizni kiriting:"},
     "invalid_full_name": {
         "title": "Ism-familiya noto'g'ri",
         "text": "⚠️ Iltimos, ism va familiyangizni to'liq va faqat harflar bilan kiriting. Masalan: <i>Alisher Navoiy</i>",
