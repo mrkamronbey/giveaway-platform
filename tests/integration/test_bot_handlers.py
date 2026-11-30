@@ -108,7 +108,7 @@ ASK_NAME = "G'olib bo'lish imkoniyatiga ega bo'lish uchun ism va familiyangizni 
 CONFIRMED = f"Baraka toping, obuna tasdiqlandi! ✅\n\n{ASK_NAME}"
 WELCOME_SUBSCRIBED = f"Assalomu alaykum, hurmatli kitobxon!\n\n100+ ta kitob loyihasiga xush kelibsiz! ✨\n\n{ASK_NAME}"
 
-MENU = ["👥 Do'st taklif qilish", "🏆 Umumiy reyting", "📊 Mening natijam", "📜 Qoidalar", "ℹ️ Yordam"]
+MENU = ["👥 Do'st taklif qilish", "🏆 Umumiy reyting"]
 
 _DISPATCHER = None
 

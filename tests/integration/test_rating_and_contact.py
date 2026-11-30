@@ -1,7 +1,12 @@
 """Bot rating and the admin's "write a message" link."""
 from __future__ import annotations
 
+import html
+import re
+
 import pytest
+from aiogram.methods import EditMessageText
+from sqlalchemy import select
 
 from app.core.database import SessionLocal
 from app.main import app
@@ -25,44 +30,109 @@ async def _contest_with(checker, counts):
     return c
 
 
-async def test_every_rank_is_unique_and_matches_the_list(checker):
-    # user 3: many referrals but not eligible (left a channel) → below everyone eligible
-    c = await _contest_with(checker, [(10, True), (15, True), (40, False), (10, True), (0, False), (0, False)])
-    ranks = {}
-    for uid in range(1, 7):
-        me = await _participant(uid)
-        async with SessionLocal() as s:
-            r = await get_rating(s, await s.get(Contest, c.id), me)
-            ranks[uid] = r.my_rank
-            assert r.total == 6 and [n for _, _, n in r.top] == [15, 10, 10]
-    assert ranks == {2: 1, 1: 2, 4: 3, 3: 4, 5: 5, 6: 6}
-
-
-async def test_top_is_limited_and_blocked_are_hidden(checker):
-    c = await _contest_with(checker, [(10 + i, True) for i in range(23)])
-    last, me = await _participant(23), await _participant(1)
+async def _rating(contest_id, uid, page=1):
+    me = await _participant(uid)
     async with SessionLocal() as s:
-        (await s.get(ContestParticipant, last.id)).is_blocked = True
+        return await get_rating(s, await s.get(Contest, contest_id), me, page)
+
+
+def _pager(markup):
+    return [(b.text, b.callback_data) for row in markup.inline_keyboard for b in row]
+
+
+async def test_every_rank_is_unique_and_matches_the_list(checker):
+    c = await _contest_with(checker, [(10, True), (15, True), (40, False), (10, True), (0, False), (0, False)])
+    ratings = {uid: await _rating(c.id, uid) for uid in range(1, 7)}
+    assert {uid: r.my_rank for uid, r in ratings.items()} == {3: 1, 2: 2, 1: 3, 4: 4, 5: 5, 6: 6}
+    for uid, r in ratings.items():
+        assert r.total == 6 and [n for _, n in r.rows] == [40, 15, 10, 10, 0, 0]
+        assert r.rows[r.my_rank - 1][0] == f"Ism <{uid}>"
+
+
+async def test_pages_cover_everyone_exactly_once(checker):
+    c = await _contest_with(checker, [(i % 4, False) for i in range(45)])
+    blocked = await _participant(45)
+    async with SessionLocal() as s:
+        (await s.get(ContestParticipant, blocked.id)).is_blocked = True
         await s.commit()
-        r = await get_rating(s, await s.get(Contest, c.id), me)
-    assert len(r.top) == 20 and r.top[0][2] == 31 and r.total == 22 and r.my_rank == 22
+    pages = [await _rating(c.id, 1, n) for n in (1, 2, 3)]
+    assert [(r.page, r.pages, r.total, len(r.rows)) for r in pages] == [(1, 3, 44, 20), (2, 3, 44, 20), (3, 3, 44, 4)]
+    names = [name for r in pages for name, _ in r.rows]
+    assert len(set(names)) == 44 and "Ism <45>" not in names
+    assert pages[1].rows_text().startswith("21. ") and "\n44. " in pages[2].rows_text()
+    assert (await _rating(c.id, 1, 999)).page == 3 and (await _rating(c.id, 1, 0)).page == 1
 
 
 async def test_rating_button(tg, checker):  # noqa: F811
-    c = await _contest_with(checker, [(12, True), (3, False)])
+    await _contest_with(checker, [(12, True), (3, False), (15, True)])
     await tg.text(2, "🏆 Umumiy reyting")
-    text = tg.session.last_text(2)
-    assert "🥇 Ism &lt;1&gt; — 12 ta" in text and "Siz" not in text.split("📍")[0]
-    assert "<b>2</b> / 2" in text and "<b>3 / 10</b>" in text
-    await tg.text(1, "🏆 Umumiy reyting")
-    assert "12 ta 👈 Siz" in tg.session.last_text(1)
-    p = await _participant(1)
+    reply = tg.session.sent(2)[-1]
+    assert reply.text == (
+        "🏆 <b>Test konkurs</b>\n\n<b>Ishtirokchilar reytingi</b> (jami: 3)\n\n"
+        "1. Ism &lt;3&gt; - 15 🪙\n2. Ism &lt;1&gt; - 12 🪙\n3. Ism &lt;2&gt; - 3 🪙\n\n"
+        "Sizning natijangiz: <b>3 🪙</b>\nSizning o'rningiz: <b>3</b>"
+    )
+    assert reply.reply_markup is None  # a single page needs no pager
+
+
+async def test_rating_pager(tg, checker):  # noqa: F811
+    c = await _contest_with(checker, [(50 - i, True) for i in range(45)])
+    await tg.text(45, "🏆 Umumiy reyting")
+    first = tg.session.sent(45)[-1]
+    assert _pager(first.reply_markup) == [("1 / 3", "rt"), ("Keyingi ➡️", f"rt:{c.id}:2")]
+    for page, buttons in (
+        (2, [("⬅️ Oldingi", f"rt:{c.id}:1"), ("2 / 3", "rt"), ("Keyingi ➡️", f"rt:{c.id}:3")]),
+        (3, [("⬅️ Oldingi", f"rt:{c.id}:2"), ("3 / 3", "rt")]),
+    ):
+        tg.session.clear()
+        await tg.callback(45, f"rt:{c.id}:{page}")
+        (edit,) = [m for m in tg.session.calls if isinstance(m, EditMessageText)]
+        assert _pager(edit.reply_markup) == buttons and not tg.session.sent(45)
+        assert f"\n{(page - 1) * 20 + 1}. " in edit.text and "o'rningiz: <b>45</b>" in edit.text
+    assert "45. Ism &lt;45&gt; - 6 🪙" in edit.text
+    # a message older than 48 h cannot be edited: the page arrives as a new one
+    tg.session.clear()
+    await tg.callback(45, f"rt:{c.id}:2", inaccessible=True)
+    assert "\n21. " in tg.session.last_text(45)
+    tg.session.clear()
+    await tg.callback(45, "rt")
+    assert not tg.session.sent(45) and not any(isinstance(m, EditMessageText) for m in tg.session.calls)
+
+
+@pytest.mark.parametrize("data", ["rt:999:1", "rt:x:1", "rt:1:-1", "rt:1", "rt:99999999999999999999:1"])
+async def test_bad_rating_callbacks_are_harmless(tg, checker, data):  # noqa: F811
+    await _contest_with(checker, [(1, False)])
+    await tg.callback(1, data)
+    assert not any(isinstance(m, EditMessageText) for m in tg.session.calls) and not tg.session.sent(1)
+
+
+@pytest.mark.parametrize("who", ["stranger", "blocked", "unregistered"])
+async def test_rating_pages_are_for_participants_only(tg, checker, who):  # noqa: F811
+    c = await _contest_with(checker, [(1, False), (2, False)])
+    uid = 99 if who == "stranger" else 1
+    if who != "stranger":
+        p = await _participant(1)
+        async with SessionLocal() as s:
+            row = await s.get(ContestParticipant, p.id)
+            if who == "blocked":
+                row.is_blocked = True
+            else:
+                row.registered_at = None
+            await s.commit()
+    await tg.callback(uid, f"rt:{c.id}:1")
+    assert not any(isinstance(m, EditMessageText) for m in tg.session.calls) and not tg.session.sent(uid)
+
+
+async def test_longest_rating_fits_one_message(tg, checker):  # noqa: F811
+    c = await _contest_with(checker, [(100000, True)] * 21)
     async with SessionLocal() as s:
-        (await s.get(ContestParticipant, p.id)).is_eligible = False
+        for p in (await s.scalars(select(ContestParticipant))).all():
+            p.full_name = "&" * 100
+        (await s.get(Contest, c.id)).title = "N" * 255
         await s.commit()
     await tg.text(1, "🏆 Umumiy reyting")
-    assert "hech kim bajarmadi" in tg.session.last_text(1)
-    assert c.id
+    text = html.unescape(re.sub(r"<[^>]+>", "", tg.session.last_text(1)))
+    assert "\n20. " in text and len(text) <= 4096  # Telegram counts the text without entities
 
 
 async def test_blocked_user_gets_no_menu(tg, checker):  # noqa: F811

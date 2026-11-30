@@ -116,7 +116,7 @@ async def preview_message(data: PreviewIn, _: CurrentAdmin) -> dict:
         "eligibility_status": "⏳ Hali g'oliblikka da'vogar emassiz", "contest_title": "Katta konkurs",
         "start_at": "01.12.2026 10:00", "end_at": "31.12.2026 23:59", "starts_in": "2 kun 3 soat",
         "missing_channels": "• Kanal 1\n• Kanal 2", "invited_name": "Bobur Mirzo", "channel_title": "Kanal 1",
-        "rating_rows": "🥇 Alisher Navoiy — 25 ta\n🥈 Bobur Mirzo — 18 ta", "my_rank": 14, "rating_total": 1520,
+        "rating_rows": "1. Alisher Navoiy - 25 🪙\n2. Bobur Mirzo - 18 🪙", "my_rank": 14, "rating_total": 1520,
     }
     return {"rendered": render_template(data.text, sample), "unknown_variables": sorted(unknown_placeholders(data.text))}
 

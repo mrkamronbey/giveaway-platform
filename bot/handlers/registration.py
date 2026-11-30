@@ -7,10 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import StepName
 from app.services import referral_service as rs
-from app.services.rating_service import get_rating
 from bot.context import make_ctx
 from bot.handlers.flow import accepts, current_state, finish_registration, not_accepting_key, results_text, route_step, verify
-from bot.handlers.menu import send_rules
+from bot.handlers.menu import rating_page, send_rules
 from bot.keyboards.builders import channels_keyboard, contact_keyboard, invite_keyboard, main_menu_keyboard
 
 router = Router(name="registration")
@@ -90,15 +89,13 @@ async def on_text(message: Message, session: AsyncSession) -> None:
         elif text == ctx.raw("button_invite"):
             await message.answer(ctx.t("referral_invite"), reply_markup=invite_keyboard(ctx))
         elif text == ctx.raw("button_rating"):
-            rating = await get_rating(session, contest, participant)
-            await message.answer(
-                ctx.t("rating", rating_rows=rating.rows_text(participant.id), my_rank=rating.my_rank, rating_total=rating.total),
-                reply_markup=main_menu_keyboard(ctx),
-            )
+            body, keyboard = await rating_page(session, ctx, contest, participant, 1)
+            await message.answer(body, reply_markup=keyboard)
+        # the buttons below are from earlier menus, still shown in older chats
         elif text == ctx.raw("button_my_results"):
             body, ctx = await results_text(session, contest, participant, user)
             await message.answer(body, reply_markup=invite_keyboard(ctx))
-        elif text == ctx.raw("button_my_link"):  # previous menu, still shown in older chats
+        elif text == ctx.raw("button_my_link"):
             await message.answer(ctx.t("my_link"), reply_markup=invite_keyboard(ctx))
         elif text == ctx.raw("button_rules"):
             await send_rules(message, ctx, contest)

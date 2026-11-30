@@ -46,7 +46,7 @@ Barcha Python servislar bitta `app` paketini (modellar, servislar, biznes qoidal
 
 ## 2. Imkoniyatlar
 
-**Bot (o'zbek tilida, barcha matnlar paneldan tahrirlanadi):** `/start` (referal deep-link `?start=CODE`), majburiy kanallar va «Obunani tekshirish», ism-familiya tekshiruvi, telefon (faqat kontakt tugmasi orqali, qo'lda kiritish qabul qilinmaydi, E.164 formatga keltirish, boshqa odamning kontakti rad etiladi), tabrik xabari va 2–3 soniyadan keyin taklif havolasi, «📨 Do'stingizga yuborish» (Telegram share URL), «🏆 Umumiy reyting», «📊 Mening natijam», «📜 Qoidalar», «ℹ️ Yordam» tugmalari (`/start` dan boshqa buyruq yo'q), admin uchun `/start` da Web App tugmasi.
+**Bot (o'zbek tilida, barcha matnlar paneldan tahrirlanadi):** `/start` (referal deep-link `?start=CODE`), majburiy kanallar va «Obunani tekshirish», ism-familiya tekshiruvi, telefon (faqat kontakt tugmasi orqali, qo'lda kiritish qabul qilinmaydi, E.164 formatga keltirish, boshqa odamning kontakti rad etiladi), tabrik xabari va 2–3 soniyadan keyin taklif havolasi, «📨 Do'stingizga yuborish» (Telegram share URL), ro'yxatdan o'tgach ikkita tugma: «👥 Do'st taklif qilish» va «🏆 Umumiy reyting» (barcha ishtirokchilar, 20 tadan) (`/start` dan boshqa buyruq yo'q), admin uchun `/start` da Web App tugmasi.
 
 **Referal xavfsizligi:** o'zini taklif qilish, takroriy referal, sikl, allaqachon ro'yxatdan o'tgan foydalanuvchini keyinroq biriktirish va ro'yxatdan o'tmagan taklif qiluvchi taqiqlanadi. Referal kod formati tekshiriladi. Ro'yxatdan o'tish idempotent. Telefon raqami konkurs ichida yagona (sozlanadi). Barcha holat o'zgarishlari auditga yoziladi.
 

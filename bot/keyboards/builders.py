@@ -43,8 +43,6 @@ def main_menu_keyboard(ctx: Ctx) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=ctx.raw("button_invite")), KeyboardButton(text=ctx.raw("button_rating"))],
-            [KeyboardButton(text=ctx.raw("button_my_results")), KeyboardButton(text=ctx.raw("button_rules"))],
-            [KeyboardButton(text=ctx.raw("button_help"))],
         ],
         resize_keyboard=True,
         is_persistent=True,
@@ -62,6 +60,17 @@ def invite_keyboard(ctx: Ctx) -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text=ctx.raw("button_share"), url=share_url(link, ctx.raw("share_text")))],
         ]
     )
+
+
+def rating_keyboard(contest_id: int, page: int, pages: int) -> InlineKeyboardMarkup | None:
+    if pages <= 1:
+        return None
+    row = [InlineKeyboardButton(text=f"{page} / {pages}", callback_data="rt")]  # only an indicator
+    if page > 1:
+        row.insert(0, InlineKeyboardButton(text="⬅️ Oldingi", callback_data=f"rt:{contest_id}:{page - 1}"))
+    if page < pages:
+        row.append(InlineKeyboardButton(text="Keyingi ➡️", callback_data=f"rt:{contest_id}:{page + 1}"))
+    return InlineKeyboardMarkup(inline_keyboard=[row])
 
 
 def admin_keyboard(ctx: Ctx, url: str, *, channels: bool) -> InlineKeyboardMarkup:

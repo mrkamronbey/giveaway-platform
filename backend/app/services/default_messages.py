@@ -89,14 +89,13 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     "button_invite": {"title": "Menyu: do'st taklif qilish", "text": "👥 Do'st taklif qilish"},
     "button_rating": {"title": "Menyu: umumiy reyting", "text": "🏆 Umumiy reyting"},
     "rating": {
-        "title": "Umumiy reyting (TOP 20)",
+        "title": "Umumiy reyting (20 tadan, sahifalab)",
         "text": (
-            "🏆 <b>Umumiy reyting — TOP 20</b>\n"
-            "Shartni bajargan ishtirokchilar:\n\n"
+            "🏆 <b>{contest_title}</b>\n\n"
+            "<b>Ishtirokchilar reytingi</b> (jami: {rating_total})\n\n"
             "{rating_rows}\n\n"
-            "📍 Sizning o'rningiz: <b>{my_rank}</b> / {rating_total}\n"
-            "👥 Takliflaringiz: <b>{valid_referrals} / {minimum_referrals}</b>\n"
-            "{eligibility_status}"
+            "Sizning natijangiz: <b>{valid_referrals} 🪙</b>\n"
+            "Sizning o'rningiz: <b>{my_rank}</b>"
         ),
     },
     "button_my_results": {"title": "Mening natijam tugmasi", "text": "📊 Mening natijam"},
@@ -165,7 +164,7 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
             "1. Kanallarga obuna bo'lib, «Obunani tekshirish» tugmasini bosing.\n"
             "2. Ism-familiyangizni yozing va kontaktingizni tugma orqali ulashing.\n"
             "3. «Do'st taklif qilish» tugmasi orqali havolangizni do'stlaringizga yuboring.\n"
-            "4. «Mening natijam» va «Umumiy reyting» tugmalarida natijani kuzating.\n\n"
+            "4. «Umumiy reyting» tugmasida natijangizni kuzating.\n\n"
             "Tugmalar ko'rinmasa, /start bosing."
         ),
     },

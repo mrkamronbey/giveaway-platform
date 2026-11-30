@@ -1,66 +1,62 @@
-"""Public rating shown by the bot."""
+"""Public rating shown by the bot: every registered participant, page by page."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import and_, false, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Contest, ContestParticipant, User
 
-TOP_SIZE = 20
+PAGE_SIZE = 20
 _NAME_LIMIT = 32
-_MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
 @dataclass
 class Rating:
-    top: list[tuple[int, str, int]]  # participant id, name, valid referrals
-    my_rank: int
+    rows: list[tuple[str, int]]  # name, valid referrals
+    page: int
+    pages: int
     total: int
+    my_rank: int
 
-    def rows_text(self, me: int) -> str:
-        if not self.top:
-            return "Hozircha shartni hech kim bajarmadi. Birinchi bo'ling!"
+    def rows_text(self) -> str:
         lines = []
-        for rank, (pid, name, count) in enumerate(self.top, start=1):
+        for rank, (name, count) in enumerate(self.rows, start=(self.page - 1) * PAGE_SIZE + 1):
             if len(name) > _NAME_LIMIT:
                 name = name[: _NAME_LIMIT - 1] + "…"
-            lines.append(f"{_MEDALS.get(rank, f'{rank}.')} {name} — {count} ta" + (" 👈 Siz" if pid == me else ""))
+            lines.append(f"{rank}. {name} - {count} 🪙")
         return "\n".join(lines)
 
 
-async def get_rating(session: AsyncSession, contest: Contest, me: ContestParticipant) -> Rating:
-    """Order: condition met first, then more referrals, then earlier registration."""
+async def get_rating(session: AsyncSession, contest: Contest, me: ContestParticipant, page: int = 1) -> Rating:
+    """Order: more valid referrals, then earlier registration. ``page`` is clamped to the existing ones."""
     cp = ContestParticipant
     listed = and_(
         cp.contest_id == contest.id, cp.registered_at.is_not(None), cp.is_blocked.is_(False), User.is_blocked.is_(False)
     )
-    top = (
-        await session.execute(
-            select(cp.id, cp.full_name, User.first_name, cp.valid_referrals_count)
-            .join(User, User.id == cp.user_id)
-            .where(listed, cp.is_eligible.is_(True))
-            .order_by(cp.valid_referrals_count.desc(), cp.registered_at, cp.id)
-            .limit(TOP_SIZE)
-        )
-    ).all()
-    better = or_(
-        cp.is_eligible.is_(True) if not me.is_eligible else false(),
+    ahead_of_me = or_(
+        cp.valid_referrals_count > me.valid_referrals_count,
         and_(
-            cp.is_eligible.is_(me.is_eligible),
-            or_(
-                cp.valid_referrals_count > me.valid_referrals_count,
-                and_(
-                    cp.valid_referrals_count == me.valid_referrals_count,
-                    or_(cp.registered_at < me.registered_at, and_(cp.registered_at == me.registered_at, cp.id < me.id)),
-                ),
-            ),
+            cp.valid_referrals_count == me.valid_referrals_count,
+            or_(cp.registered_at < me.registered_at, and_(cp.registered_at == me.registered_at, cp.id < me.id)),
         ),
     )
     total, ahead = (
         await session.execute(
-            select(func.count(), func.count().filter(better)).select_from(cp).join(User, User.id == cp.user_id).where(listed)
+            select(func.count(), func.count().filter(ahead_of_me)).select_from(cp).join(User, User.id == cp.user_id).where(listed)
         )
     ).one()
-    return Rating([(pid, full or first or "—", n) for pid, full, first, n in top], int(ahead) + 1, int(total))
+    pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
+    page = min(max(page, 1), pages)
+    rows = (
+        await session.execute(
+            select(cp.full_name, User.first_name, cp.valid_referrals_count)
+            .join(User, User.id == cp.user_id)
+            .where(listed)
+            .order_by(cp.valid_referrals_count.desc(), cp.registered_at, cp.id)
+            .offset((page - 1) * PAGE_SIZE)
+            .limit(PAGE_SIZE)
+        )
+    ).all()
+    return Rating([(full or first or "—", n) for full, first, n in rows], page, pages, int(total), int(ahead) + 1)
