@@ -167,6 +167,10 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
             "Konkursda qatnashishni davom ettirish uchun qayta obuna bo'ling va pastdagi tekshirish tugmasini bosing 👇"
         ),
     },
+    "subscription_restored": {
+        "title": "Kanalga qaytib, obunani tekshirganda",
+        "text": "🎉 Baraka toping, obunangiz tiklandi! Siz yana ishtirokchisiz.",
+    },
     "already_registered": {
         "title": "Allaqachon ro'yxatdan o'tgan",
         "text": "✅ Siz allaqachon <b>{contest_title}</b> ishtirokchisisiz. Quyidagi menyudan foydalaning.",

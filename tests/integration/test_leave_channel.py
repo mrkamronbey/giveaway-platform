@@ -322,9 +322,23 @@ async def test_check_button_leads_back_into_the_contest(tg, checker):  # noqa: F
     assert await _state(c.id) == (1, True)
     assert "qayta obuna bo'ldi" in _texts(tg)[-1]  # the inviter gets +1 back
     (back,) = tg.session.sent(FRIEND)
-    assert "ishtirokchisisiz" in back.text and back.reply_markup.keyboard  # the menu
+    assert back.text == "🎉 Baraka toping, obunangiz tiklandi! Siz yana ishtirokchisiz." and back.reply_markup.keyboard  # the menu
     await tg.channel_event(FRIEND, CHATS[0], joined=True)  # the late update changes nothing
     assert await _state(c.id) == (1, True) and len(_texts(tg)) == 1
+
+
+@pytest.mark.parametrize("case", ["blocked", "finished", "cancelled"])
+async def test_check_button_promises_nothing_to_who_cannot_take_part(tg, checker, case):  # noqa: F811
+    c = await _pair(tg, checker)
+    async with SessionLocal() as s:
+        if case == "blocked":
+            p = await s.scalar(select(ContestParticipant).join(User).where(User.telegram_id == FRIEND))
+            p.is_blocked = True
+        else:
+            (await s.get(Contest, c.id)).status = ContestStatus(case.upper())
+        await s.commit()
+    await tg.callback(FRIEND, f"chk:{c.id}")
+    assert not any("yana ishtirokchisiz" in t for t in _texts(tg, FRIEND))
 
 
 async def test_check_button_does_not_bring_two_messages(tg, checker):  # noqa: F811

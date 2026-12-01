@@ -7,13 +7,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Contest, StepName
+from app.models import Contest, ContestStatus, StepName
 from app.services import referral_service as rs
 from app.services.notification_service import channel_list
 from app.services.settings_service import get_setting
 from bot.context import make_ctx
 from bot.handlers.flow import accepts, greet, load_user, not_accepting_key, route_step, verify
-from bot.keyboards.builders import channels_keyboard
+from bot.keyboards.builders import channels_keyboard, main_menu_keyboard
 
 router = Router(name="start")
 router.message.filter(F.chat.type == "private")
@@ -113,5 +113,9 @@ async def check_subscription(callback: CallbackQuery, session: AsyncSession, bot
             pass
     if StepName(participant.step) == StepName.FULL_NAME:  # this text already asks for the name
         await message.answer(ctx.t("subscription_ok"), reply_markup=ReplyKeyboardRemove())
+        return
+    over = ContestStatus(contest.status) in (ContestStatus.FINISHED, ContestStatus.CANCELLED)
+    if participant.registered_at is not None and participant.is_subscribed and not (participant.is_blocked or user.is_blocked or over):
+        await message.answer(ctx.t("subscription_restored"), reply_markup=main_menu_keyboard(ctx))
         return
     await route_step(message, session, contest, participant, user)
