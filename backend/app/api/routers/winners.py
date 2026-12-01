@@ -11,9 +11,9 @@ from app.api.deps import DbSession, can, client_ip, get_contest_or_404, paginate
 from app.api.routers.participants import build_query
 from app.api.serializers import draw_out, mini_participant, participant_out
 from app.core import permissions as P
-from app.models import AdminUser, ContestParticipant, WinnerDraw
-from app.schemas import DrawIn, DrawOut, NextWinnerIn, Page, ParticipantOut
-from app.services import draw_service, export_service, rules
+from app.models import AdminUser, ContestParticipant, Winner, WinnerDraw
+from app.schemas import DrawIn, DrawOut, NextWinnerIn, Page, ParticipantOut, SkippedOut
+from app.services import draw_service, export_service, rules, winner_notify
 from app.services.audit import log_action
 
 router = APIRouter(prefix="/api", tags=["winners"])
@@ -47,7 +47,7 @@ async def leaderboard(
 
 
 @router.get("/contests/{contest_id}/eligible", response_model=dict)
-async def eligible_summary(contest_id: int, session: DbSession, _: AdminUser = require(P.WINNERS_READ)) -> dict:
+async def eligible_summary(contest_id: int, session: DbSession, admin: AdminUser = require(P.WINNERS_READ)) -> dict:
     """Authoritative eligible count computed from referral rows (same query the draw uses)."""
     contest = await get_contest_or_404(session, contest_id)
     rows = await draw_service.eligible_participant_rows(session, contest)
@@ -68,6 +68,7 @@ async def eligible_summary(contest_id: int, session: DbSession, _: AdminUser = r
         "existing_draw_id": draw.id if draw else None,
         "drawn_count": len(draw.winners) if draw else 0,
         "winners_limit": limit,
+        "prize_contact": await winner_notify.prize_contact(session, draw.initiated_by if draw else admin),
     }
 
 
@@ -87,8 +88,19 @@ async def draw_pool(contest_id: int, session: DbSession, _: AdminUser = require(
 
 async def _out(session: AsyncSession, draw: WinnerDraw, admin: AdminUser) -> DrawOut:
     congrats = await draw_service.congratulations(session, draw)
+    people: dict[int, ContestParticipant] = {}
+    if draw.skipped:
+        ids = [s["participant_id"] for s in draw.skipped]
+        people = {p.id: p for p in (await session.scalars(select(ContestParticipant).where(ContestParticipant.id.in_(ids)))).unique()}
+    skipped = []
+    for s in draw.skipped:
+        p = people.get(s["participant_id"])
+        skipped.append(SkippedOut(
+            **s, telegram_id=p.user.telegram_id if p else None, username=p.user.username if p else None,
+            full_name=(p.full_name or p.user.first_name) if p else None,
+        ))
     # The seed decides the next winners too, so nobody sees it until the result is final.
-    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE), show_seed=draw.status == "CONFIRMED", congrats=congrats)
+    return draw_out(draw, show_phone=can(admin, P.PARTICIPANTS_PHONE), show_seed=draw.status == "CONFIRMED", congrats=congrats, skipped=skipped)
 
 
 @router.post("/contests/{contest_id}/draws", response_model=DrawOut, status_code=status.HTTP_201_CREATED)
@@ -97,7 +109,7 @@ async def start_draw(contest_id: int, data: DrawIn, request: Request, session: D
                      details={"winners_count": data.winners_count}, ip_address=client_ip(request))
     await session.commit()
     try:
-        draw = await draw_service.run_draw(session, contest_id, admin.id, data.winners_count, client_ip(request))
+        draw = await draw_service.run_draw(session, contest_id, admin.id, data.winners_count, request.app.state.telegram.is_member, client_ip(request))
     except draw_service.DrawConflict as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Bu konkurs uchun g'oliblar allaqachon aniqlangan (draw #{exc.args[0]})") from exc
     except draw_service.DrawRejected as exc:
@@ -109,7 +121,7 @@ async def start_draw(contest_id: int, data: DrawIn, request: Request, session: D
 async def next_winner(contest_id: int, data: NextWinnerIn, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
     """One click, one winner."""
     try:
-        draw = await draw_service.draw_next(session, contest_id, admin.id, data.position, client_ip(request))
+        draw = await draw_service.draw_next(session, contest_id, admin.id, data.position, request.app.state.telegram.is_member, client_ip(request))
     except draw_service.DrawRejected as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return await _out(session, draw, admin)
@@ -137,6 +149,23 @@ async def get_draw(draw_id: int, session: DbSession, admin: AdminUser = require(
 async def confirm(draw_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
     draw = await draw_service.confirm_draw(session, await _get_draw(session, draw_id), admin.id, client_ip(request))
     return await _out(session, draw, admin)
+
+
+@router.post("/draws/{draw_id}/winners/{participant_id}/notify", response_model=DrawOut)
+async def notify_again(draw_id: int, participant_id: int, request: Request, session: DbSession, admin: AdminUser = require(P.WINNERS_DRAW)) -> DrawOut:
+    """Queue the prize message again when it could not be delivered. Never repeats a delivered one."""
+    winner = await session.scalar(
+        select(Winner).where(Winner.draw_id == draw_id, Winner.participant_id == participant_id).with_for_update(of=Winner)
+    )
+    if winner is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "G'olib topilmadi")
+    if winner.notify_status in (winner_notify.SENT, winner_notify.PENDING):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Xabar allaqachon yuborilgan yoki navbatda")
+    winner.notify_status, winner.notify_attempts, winner.notify_error = winner_notify.PENDING, 0, None
+    await log_action(session, "draw.notify_again", admin_id=admin.id, entity_type="draw", entity_id=draw_id,
+                     details={"participant_id": participant_id}, ip_address=client_ip(request))
+    await session.commit()
+    return await _out(session, await _get_draw(session, draw_id), admin)
 
 
 @router.get("/draws/{draw_id}/verify", response_model=dict)

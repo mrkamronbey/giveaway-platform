@@ -1,4 +1,4 @@
-import { App, Button, Skeleton } from "antd";
+import { Alert, App, Button, Skeleton } from "antd";
 import { Sparkles, Trophy } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useCan } from "@/entities/session";
@@ -20,7 +20,10 @@ export function DrawStage({ contestId }: { contestId: number }) {
   const can = useCan();
   const { message } = App.useApp();
   const { data: s, error, refetch } = useGet<EligibleSummary>(`/contests/${contestId}/eligible`);
-  const stored = useGet<Draw>(s?.existing_draw_id ? `/draws/${s.existing_draw_id}` : null);
+  const stored = useGet<Draw>(s?.existing_draw_id ? `/draws/${s.existing_draw_id}` : null, undefined, {
+    // The bot's messages leave a little later than the result appears.
+    refetchInterval: (q) => (q.state.data?.winners.some((w) => w.notify_status === "PENDING") ? 5000 : false),
+  });
   const [show, setShow] = useState<Pick<StageProps, "pool" | "stored" | "replay" | "from"> | null>(null);
   const [opening, setOpening] = useState(false);
   const leave = useRef<() => void>(() => undefined);
@@ -99,6 +102,9 @@ export function DrawStage({ contestId }: { contestId: number }) {
           </div>
         ))}
       </div>
+      {!s.prize_contact && can("winners.draw") && (
+        <Alert className="mb-4!" type="warning" showIcon title="G'oliblarga xabar yuborilmaydi" description="Sovg'a tugmasi kimning chatini ochishi noma'lum. Sozlamalarda «Sovg'a uchun kontakt» ni to'ldiring yoki Telegram'da username qo'yib, botga /start yuboring." />
+      )}
       {body}
       {show && (
         <Suspense>

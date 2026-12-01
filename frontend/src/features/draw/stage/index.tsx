@@ -85,7 +85,8 @@ export function Stage({ summary, pool, stored, replay, from, onClose }: StagePro
   const away = useRef(from !== undefined);
 
   const winners = draw?.winners ?? [];
-  const total = replay ? winners.length : summary.winners_limit;
+  // Skipped contenders may leave fewer winners than the limit known when the stage opened.
+  const total = replay ? winners.length : Math.min(summary.winners_limit, draw ? draw.eligible_count - draw.skipped.length : summary.winners_limit);
   const winner = phase === "ready" ? undefined : winners[index];
   const last = index + 1 >= total;
   // Winners already shown have left the shelf.

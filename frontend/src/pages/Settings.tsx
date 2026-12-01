@@ -14,6 +14,8 @@ const NAMES: Record<string, string> = {
   registration_followup_delay: "Shartlar xabari kechikishi (soniya)",
   default_timezone: "Standart vaqt zonasi",
   default_language: "Standart til",
+  prize_contact_username: "Sovg'a uchun kontakt (username)",
+  winner_notify_delay: "G'olibga xabar kechikishi (soniya)",
   maintenance_mode: "Texnik ishlar rejimi",
 };
 

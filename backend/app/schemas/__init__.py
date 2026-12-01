@@ -335,6 +335,17 @@ class WinnerOut(BaseModel):
     avatar_url: str | None
     valid_referrals: int
     congrats_text: str = ""
+    notify_status: Literal["NONE", "PENDING", "SENT", "FAILED"] = "NONE"
+    notify_error: str | None = None
+
+
+class SkippedOut(BaseModel):
+    order: int
+    participant_id: int
+    telegram_id: int | None
+    username: str | None
+    full_name: str | None
+    reason: Literal["blocked", "left_channel"]
 
 
 class DrawOut(BaseModel):
@@ -352,6 +363,7 @@ class DrawOut(BaseModel):
     confirmed_at: datetime | None
     initiated_by: str | None
     winners: list[WinnerOut]
+    skipped: list[SkippedOut] = []
 
 
 # ---------------------------------------------------------- messages/settings

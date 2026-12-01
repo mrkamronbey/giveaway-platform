@@ -4,7 +4,7 @@ from app.core.config import get_settings
 from app.core.permissions import effective_permissions
 from app.core.tokens import sign_media
 from app.models import AdminUser, ContestParticipant, User, WinnerDraw
-from app.schemas import AdminOut, DrawOut, ParticipantOut, WinnerOut
+from app.schemas import AdminOut, DrawOut, ParticipantOut, SkippedOut, WinnerOut
 from app.services.rules import StepName
 from app.utils.phone import mask_phone
 
@@ -84,7 +84,8 @@ def mini_participant(p: ContestParticipant) -> dict:
     }
 
 
-def draw_out(draw: WinnerDraw, *, show_phone: bool, show_seed: bool = True, congrats: dict[int, str] | None = None) -> DrawOut:
+def draw_out(draw: WinnerDraw, *, show_phone: bool, show_seed: bool = True, congrats: dict[int, str] | None = None,
+             skipped: list[SkippedOut] | None = None) -> DrawOut:
     winners = []
     for w in sorted(draw.winners, key=lambda x: x.position):
         p = w.participant
@@ -100,6 +101,8 @@ def draw_out(draw: WinnerDraw, *, show_phone: bool, show_seed: bool = True, cong
                 avatar_url=avatar_url(p.user.telegram_id),
                 valid_referrals=w.valid_referrals_at_draw,
                 congrats_text=(congrats or {}).get(p.id, ""),
+                notify_status=w.notify_status,
+                notify_error=w.notify_error,
             )
         )
     return DrawOut(
@@ -117,4 +120,5 @@ def draw_out(draw: WinnerDraw, *, show_phone: bool, show_seed: bool = True, cong
         confirmed_at=draw.confirmed_at,
         initiated_by=draw.initiated_by.username if draw.initiated_by else None,
         winners=winners,
+        skipped=skipped or [],
     )

@@ -29,6 +29,9 @@ class FakeTelegram:
     async def send_message(self, chat_id, text, **kw):
         return True
 
+    async def is_member(self, chat, user_id):
+        return True
+
     async def download_profile_photo(self, user_id):
         return None
 

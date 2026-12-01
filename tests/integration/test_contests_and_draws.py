@@ -63,7 +63,7 @@ async def test_membership_monitor_cycle(checker):
 
     stats = await run_membership_cycle(SessionLocal, checker, send)
     assert stats["changed"] == 1
-    assert any(chat == 1 and "bekor" in text for chat, text in sent)  # inviter told about cancellation
+    assert any(chat == 1 and "ayrildi" in text for chat, text in sent)  # inviter told about cancellation
     async with SessionLocal() as s:
         inv = await s.get(ContestParticipant, inviter.participant.id)
         assert inv.valid_referrals_count == 0
@@ -104,7 +104,7 @@ async def test_draw_selects_only_eligible_and_is_final(checker):
     admin_id = await _admin_id()
     await finish(c.id)
     async with SessionLocal() as s:
-        draw = await draw_service.run_draw(s, c.id, admin_id, None)
+        draw = await draw_service.run_draw(s, c.id, admin_id, None, checker)
     eligible_ids = {p.id for p in inviters[1:]}
     winner_ids = [w.participant_id for w in draw.winners]
     assert len(winner_ids) == 2 and len(set(winner_ids)) == 2
@@ -114,7 +114,7 @@ async def test_draw_selects_only_eligible_and_is_final(checker):
 
     async with SessionLocal() as s:
         with pytest.raises(draw_service.DrawConflict):
-            await draw_service.run_draw(s, c.id, admin_id, None)
+            await draw_service.run_draw(s, c.id, admin_id, None, checker)
         assert len((await s.scalars(select(Winner))).all()) == 2
 
 
@@ -125,7 +125,7 @@ async def test_draw_rejected_without_eligible(checker):
     await finish(c.id)
     async with SessionLocal() as s:
         with pytest.raises(draw_service.DrawRejected):
-            await draw_service.run_draw(s, c.id, admin_id, 1)
+            await draw_service.run_draw(s, c.id, admin_id, 1, checker)
 
 
 async def test_draw_caps_winners_to_eligible_count(checker):
@@ -135,13 +135,13 @@ async def test_draw_caps_winners_to_eligible_count(checker):
     admin_id = await _admin_id()
     await finish(c.id)
     async with SessionLocal() as s:
-        draw = await draw_service.run_draw(s, c.id, admin_id, None)
+        draw = await draw_service.run_draw(s, c.id, admin_id, None, checker)
     assert draw.winners_requested == 3 and len(draw.winners) == 3
 
 
-async def _next(contest_id, position, admin_id):
+async def _next(contest_id, position, admin_id, checker):
     async with SessionLocal() as s:
-        return await draw_service.draw_next(s, contest_id, admin_id, position)
+        return await draw_service.draw_next(s, contest_id, admin_id, position, checker)
 
 
 async def test_winners_one_by_one(checker):
@@ -150,22 +150,22 @@ async def test_winners_one_by_one(checker):
         await register(c.id, 10 + i, checker)
     admin_id = await _admin_id()
     with pytest.raises(draw_service.DrawRejected):
-        await _next(c.id, 1, admin_id)  # still running
+        await _next(c.id, 1, admin_id, checker)  # still running
     await finish(c.id)
     with pytest.raises(draw_service.DrawRejected):
-        await _next(c.id, 2, admin_id)  # nothing before it
+        await _next(c.id, 2, admin_id, checker)  # nothing before it
     seen = []
     for n in (1, 2, 3):
-        draw = await _next(c.id, n, admin_id)
+        draw = await _next(c.id, n, admin_id, checker)
         ids = [w.participant_id for w in draw.winners]
         assert len(ids) == n == draw.winners_requested and ids[:-1] == seen  # earlier winners never change
         assert draw_service.verify_draw(draw)["valid"]
-        again = await _next(c.id, n, admin_id)  # double click
+        again = await _next(c.id, n, admin_id, checker)  # double click
         assert [w.participant_id for w in again.winners] == ids and again.id == draw.id
         seen = ids
     assert len(set(seen)) == 3
     with pytest.raises(draw_service.DrawRejected):
-        await _next(c.id, 4, admin_id)  # the contest has three prizes
+        await _next(c.id, 4, admin_id, checker)  # the contest has three prizes
 
 
 async def test_one_by_one_is_frozen_at_the_first_winner_and_closed_by_confirmation(checker):
@@ -174,13 +174,13 @@ async def test_one_by_one_is_frozen_at_the_first_winner_and_closed_by_confirmati
         await register(c.id, 10 + i, checker)
     admin_id = await _admin_id()
     await finish(c.id)
-    first = await _next(c.id, 1, admin_id)
+    first = await _next(c.id, 1, admin_id, checker)
     async with SessionLocal() as s:  # a later edit must not shuffle the stored sequence
         (await s.get(Contest, c.id)).min_referrals = 100
         await s.commit()
     with pytest.raises(draw_service.DrawRejected):
-        await _next(c.id, 3, admin_id)  # no skipping
-    second = await _next(c.id, 2, admin_id)
+        await _next(c.id, 3, admin_id, checker)  # no skipping
+    second = await _next(c.id, 2, admin_id, checker)
     assert second.eligible_snapshot == first.eligible_snapshot and second.seed == first.seed
     async with SessionLocal() as s:
         draw = await s.get(type(second), second.id)
@@ -189,8 +189,8 @@ async def test_one_by_one_is_frozen_at_the_first_winner_and_closed_by_confirmati
         await draw_service.confirm_draw(s, draw, admin_id)
         assert draw_service.winners_limit(contest, draw) == 2
     with pytest.raises(draw_service.DrawRejected):
-        await _next(c.id, 3, admin_id)
-    assert len((await _next(c.id, 2, admin_id)).winners) == 2
+        await _next(c.id, 3, admin_id, checker)
+    assert len((await _next(c.id, 2, admin_id, checker)).winners) == 2
 
 
 async def test_one_by_one_refuses_tampered_winners(checker):
@@ -199,13 +199,13 @@ async def test_one_by_one_refuses_tampered_winners(checker):
         await register(c.id, 10 + i, checker)
     admin_id = await _admin_id()
     await finish(c.id)
-    draw = await _next(c.id, 1, admin_id)
+    draw = await _next(c.id, 1, admin_id, checker)
     async with SessionLocal() as s:
         w = await s.scalar(select(Winner).where(Winner.draw_id == draw.id))
         w.participant_id = next(i for i in draw.eligible_snapshot if i != w.participant_id)
         await s.commit()
     with pytest.raises(draw_service.DrawRejected):
-        await _next(c.id, 2, admin_id)
+        await _next(c.id, 2, admin_id, checker)
 
 
 async def test_simultaneous_clicks_draw_one_winner(checker):
@@ -215,7 +215,7 @@ async def test_simultaneous_clicks_draw_one_winner(checker):
     admin_id = await _admin_id()
     await finish(c.id)
     for n in (1, 2):
-        draws = await asyncio.gather(*(_next(c.id, n, admin_id) for _ in range(4)))
+        draws = await asyncio.gather(*(_next(c.id, n, admin_id, checker) for _ in range(4)))
         assert len({tuple(w.participant_id for w in d.winners) for d in draws}) == 1
         async with SessionLocal() as s:
             assert len((await s.scalars(select(Winner).where(Winner.contest_id == c.id))).all()) == n

@@ -127,9 +127,10 @@ async def verify_channel(channel_id: int, request: Request, session: DbSession, 
     try:
         info = await client.bot_status_in(channel.chat_ref)
     except TelegramAPIError as exc:
-        channel.bot_is_admin = False
-        channel.last_verified_at = now_utc()
-        await session.commit()
+        if exc.code in (400, 403):  # otherwise Telegram did not answer and nothing is known
+            channel.bot_is_admin = False
+            channel.last_verified_at = now_utc()
+            await session.commit()
         return {"ok": False, "error": exc.description}
     channel.bot_is_admin = info["is_admin"]
     channel.last_verified_at = now_utc()

@@ -141,8 +141,10 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     "referral_cancelled": {
         "title": "Taklif bekor qilindi",
         "text": (
-            "⚠️ Sizning taklif havolangiz orqali qo'shilgan do'stingiz majburiy kanallardan chiqib ketdi.\n\n"
-            "Hisobingizdan 1 ta taklif bekor qilindi. Haqiqiy takliflar: <b>{valid_referrals}</b>"
+            "⚠️ Siz taklif qilgan <b>{invited_name}</b> majburiy kanaldan chiqib ketdi.\n\n"
+            "➖ Hisobingizdan <b>1 ta taklif ayrildi</b>.\n"
+            "✅ Haqiqiy takliflar: <b>{valid_referrals}</b> / {minimum_referrals}\n\n"
+            "{eligibility_status}"
         ),
     },
     "referral_restored": {
@@ -185,6 +187,26 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
             "Assalomu alaykum, {full_name}! 🎉\n\n"
             "Sizni chin dildan tabriklaymiz! Siz «{contest_title}» g'olibi bo'ldingiz. 🏆\n\n"
             "Sovg'angizni topshirishimiz uchun shu xabarga javob yozing."
+        ),
+    },
+    "winner_notify": {
+        "title": "G'olibga xabar (bot avtomatik yuboradi)",
+        "text": (
+            "🎉 <b>Tabriklaymiz, {full_name}!</b>\n\n"
+            "Sizda ajoyib xushxabar bor: siz «{contest_title}» loyihasida <b>{winner_position}-g'olib</b> bo'ldingiz! 🏆\n\n"
+            "Ishtirokingiz va ishonchingiz uchun chin dildan rahmat. 🤍\n\n"
+            "🎁 Sovg'angizni olish uchun pastdagi tugmani bosing 👇"
+        ),
+    },
+    "button_claim_prize": {"title": "G'olib: sovg'ani olish tugmasi", "text": "🎁 Sovg'amni olish"},
+    "winner_claim": {
+        "title": "G'olib yozadigan tayyor xabar («Sovg'amni olish» tugmasi)",
+        "text": (
+            "Assalomu alaykum! 😊\n\n"
+            "Men «{contest_title}» loyihasida {winner_position}-g'olib bo'lgan edim. Bu xushxabardan juda xursand bo'ldim, "
+            "sizlarga chin dildan rahmat! 🤍\n\n"
+            "Sovg'amni olmoqchiman. Qanday olsam bo'ladi?\n\n"
+            "Ismim: {full_name}"
         ),
     },
     "not_registered": {

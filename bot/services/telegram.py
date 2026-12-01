@@ -12,6 +12,7 @@ from aiogram.exceptions import (
     TelegramForbiddenError,
     TelegramNetworkError,
     TelegramRetryAfter,
+    TelegramServerError,
 )
 
 from app.services.referral_service import MembershipChecker
@@ -49,20 +50,28 @@ def make_checker(bot: Bot) -> MembershipChecker:
     return check
 
 
+RETRY_DELAYS = (1.0, 3.0)  # seconds between attempts of one message
+
+
 def make_sender(bot: Bot):
     async def send(chat_id: int, text: str) -> bool:
-        try:
-            await bot.send_message(chat_id, text, disable_web_page_preview=True)
-            return True
-        except TelegramRetryAfter as exc:
-            await asyncio.sleep(exc.retry_after + 0.5)
+        for delay in (*RETRY_DELAYS, None):
             try:
                 await bot.send_message(chat_id, text, disable_web_page_preview=True)
                 return True
-            except Exception:  # noqa: BLE001
+            except (TelegramForbiddenError, TelegramBadRequest) as exc:
+                log.info("cannot message %s: %s", chat_id, exc)
                 return False
-        except (TelegramForbiddenError, TelegramBadRequest) as exc:
-            log.info("cannot message %s: %s", chat_id, exc)
-            return False
+            except TelegramRetryAfter as exc:
+                if delay is None:
+                    break
+                await asyncio.sleep(exc.retry_after + 0.5)
+            except (TelegramNetworkError, TelegramServerError) as exc:  # lost connection, 5xx
+                log.warning("message to %s failed: %s", chat_id, exc)
+                if delay is None:
+                    break
+                await asyncio.sleep(delay)
+        log.error("message to %s given up", chat_id)
+        return False
 
     return send

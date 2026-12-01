@@ -5,7 +5,7 @@ import { useCan } from "@/entities/session";
 import { CongratulateButton } from "@/features/congratulate";
 import { api, download } from "@/shared/api/client";
 import { errorText, useAction, useGet } from "@/shared/api/query";
-import type { Draw } from "@/shared/api/types";
+import type { Draw, Winner } from "@/shared/api/types";
 import { displayName, fmtDate } from "@/shared/lib/format";
 import { Avatar, Badge, cx, ErrorState } from "@/shared/ui";
 
@@ -33,6 +33,25 @@ function Audit({ draw }: { draw: Draw }) {
           {data.valid ? "✓ Natija qayta hisoblandi va to'liq mos keldi" : "✗ Natija mos kelmadi!"}
         </p>
       )}
+    </div>
+  );
+}
+
+function Notified({ drawId, winner }: { drawId: number; winner: Winner }) {
+  const can = useCan();
+  const again = useAction(() => api.post<Draw>(`/draws/${drawId}/winners/${winner.participant_id}/notify`), { success: "Xabar navbatga qo'yildi" });
+  if (winner.notify_status === "NONE") return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {winner.notify_status === "SENT" && <Badge tone="green">Bot xabar yubordi</Badge>}
+      {winner.notify_status === "PENDING" && <Badge tone="amber" dot>Bot xabar yubormoqda</Badge>}
+      {winner.notify_status === "FAILED" && (
+        <>
+          <Badge tone="red">Bot xabari yetib bormadi</Badge>
+          {can("winners.draw") && <Button size="small" loading={again.isPending} onClick={() => again.mutate(undefined)}>Qayta yuborish</Button>}
+        </>
+      )}
+      {winner.notify_error && <span className="text-xs break-words text-muted">{winner.notify_error}</span>}
     </div>
   );
 }
@@ -85,12 +104,26 @@ export function Results({ draw, limit, opening, onReplay, onContinue }: { draw: 
               </div>
               <Badge tone="green">{w.valid_referrals} taklif</Badge>
             </div>
+            <Notified drawId={draw.id} winner={w} />
             <div className="mt-3">
               <CongratulateButton drawId={draw.id} winner={w} />
             </div>
           </div>
         ))}
       </div>
+      {draw.skipped.length > 0 && (
+        <div className="mt-4 rounded-2xl bg-subtle p-3.5">
+          <p className="m-0 font-semibold text-heading">O'tkazib yuborilganlar: {draw.skipped.length}</p>
+          <p className="m-0 text-xs text-muted">Navbati kelganda bloklangan yoki majburiy kanaldan chiqqan edi.</p>
+          <ul className="m-0 mt-2 list-none space-y-1 p-0 text-sm">
+            {draw.skipped.map((s) => (
+              <li key={s.participant_id} className="break-words">
+                {s.full_name ?? `#${s.participant_id}`} {s.username ? `(@${s.username})` : s.telegram_id ? `(ID ${s.telegram_id})` : ""}: {s.reason === "blocked" ? "bloklangan" : "kanaldan chiqqan"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="m-0 mt-4 text-xs text-muted">
         Tanlov #{draw.id} · {fmtDate(draw.drawn_at)} · da'vogarlar: {draw.eligible_count} · boshlagan: {draw.initiated_by ?? "—"}
       </p>

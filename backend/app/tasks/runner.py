@@ -13,16 +13,19 @@ import logging
 import signal
 import sys
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.logging import setup_logging
+from app.services.channel_alerts import run_channel_check
 from app.services.contest_service import run_status_tick
 from app.services.settings_service import bootstrap
 from app.services.telegram_api import TelegramClient
-from app.services.telegram_rate import BULK_PER_SECOND
+from app.services.telegram_rate import BULK_PER_SECOND, MAX_PER_SECOND
+from app.services.winner_notify import run_notify_cycle
 from app.tasks.membership import run_membership_cycle
 
 log = logging.getLogger("app.tasks")
@@ -62,6 +65,14 @@ async def membership_job(client: TelegramClient) -> None:
         await run_membership_cycle(SessionLocal, client.is_member, client.send_message)
 
 
+async def winner_job(client: TelegramClient) -> None:
+    await run_notify_cycle(SessionLocal, client)  # rows are locked one by one, no global lock needed
+
+
+async def channel_job(client: TelegramClient) -> None:
+    await run_channel_check(SessionLocal, client)
+
+
 async def main(mode: str) -> None:
     setup_logging()
     settings = get_settings()
@@ -70,12 +81,17 @@ async def main(mode: str) -> None:
 
     scheduler = AsyncIOScheduler(timezone="UTC")
     client: TelegramClient | None = None
+    winners_client: TelegramClient | None = None
     if mode == "scheduler":
         scheduler.add_job(contest_job, "interval", seconds=settings.CONTEST_TICK_SECONDS, max_instances=1, coalesce=True, id="contest_tick")
         await contest_job()
     elif mode == "worker":
         client = TelegramClient(cap=BULK_PER_SECOND)
         scheduler.add_job(membership_job, "interval", minutes=1, args=[client], max_instances=1, coalesce=True, id="membership")
+        winners_client = TelegramClient(rate=MAX_PER_SECOND)  # its own queue: not behind the membership sweep
+        scheduler.add_job(winner_job, "interval", seconds=3, args=[winners_client], max_instances=1, coalesce=True, id="winners")
+        scheduler.add_job(channel_job, "interval", minutes=5, args=[winners_client], max_instances=1, coalesce=True, id="channels",
+                          next_run_time=datetime.now(UTC) + timedelta(seconds=10))
     else:
         raise SystemExit(f"unknown mode {mode!r} (use 'scheduler' or 'worker')")
 
@@ -90,8 +106,9 @@ async def main(mode: str) -> None:
             pass
     await stop.wait()
     scheduler.shutdown(wait=False)
-    if client:
-        await client.close()
+    for c in (client, winners_client):
+        if c:
+            await c.close()
 
 
 if __name__ == "__main__":

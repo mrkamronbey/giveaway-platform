@@ -36,9 +36,11 @@ Autentifikatsiya: `Authorization: Bearer <JWT>`. Xatolar `{"detail": "..."}` ko'
 | GET | `/api/contests/{id}/leaderboard` | winners.read | Reyting |
 | GET | `/api/contests/{id}/draw-pool` | winners.read | Animatsiya uchun tasodifiy namunalar (natijaga ta'sir qilmaydi) |
 | POST | `/api/contests/{id}/draws` | winners.draw | `{winners_count}` → g'oliblarni aniqlash va saqlash (faqat FINISHED konkursda; 409 — allaqachon o'tkazilgan) |
+| POST | `/api/contests/{id}/draws/next` | winners.draw | `{position}` → bitta g'olib. Bloklangan yoki majburiy kanalda bo'lmagan nomzod (Telegram'dan jonli tekshiriladi) o'tkazib yuboriladi va `skipped` ga yoziladi; tekshirib bo'lmasa 400, hech narsa saqlanmaydi |
 | GET | `/api/contests/{id}/draws` | winners.read | Tanlovlar |
 | GET | `/api/draws/{id}` | winners.read | Natija |
 | POST | `/api/draws/{id}/confirm` | winners.draw | Tasdiqlash |
+| POST | `/api/draws/{id}/winners/{participant_id}/notify` | winners.draw | Yetib bormagan g'olib xabarini qayta navbatga qo'yish (409 — yuborilgan yoki navbatda) |
 | GET | `/api/draws/{id}/verify` | winners.read | Natijani urug' va snapshot orqali qayta hisoblash |
 | GET | `/api/draws/{id}/export?format=csv\|pdf` | export | G'oliblar ro'yxati |
 | GET | `/api/dashboard` | stats.read | Umumiy ko'rsatkichlar |

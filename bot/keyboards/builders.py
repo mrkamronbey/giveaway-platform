@@ -20,10 +20,6 @@ def channels_keyboard(ctx: Ctx, channels: list[Channel], contest_id: int) -> Inl
         for ch in channels
     ]
     rows.append([InlineKeyboardButton(text=ctx.raw("button_check_subscription"), callback_data=f"chk:{contest_id}")])
-    rows.append([
-        InlineKeyboardButton(text=ctx.raw("button_rules"), callback_data=f"rules:{contest_id}"),
-        InlineKeyboardButton(text=ctx.raw("button_help"), callback_data=f"help:{contest_id}"),
-    ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

@@ -35,7 +35,7 @@ SUPPORTED_VARIABLES: dict[str, str] = {
     "my_rank": "Foydalanuvchining reytingdagi o'rni (faqat reyting xabarida)",
     "rating_total": "Reytingdagi jami ishtirokchilar (faqat reyting xabarida)",
     "channel_title": "Kanal nomi (kanal tugmasi uchun)",
-    "winner_position": "Nechanchi g'olib (faqat g'olibga tabrikda)",
+    "winner_position": "Nechanchi g'olib (faqat g'olib xabarlarida)",
 }
 
 

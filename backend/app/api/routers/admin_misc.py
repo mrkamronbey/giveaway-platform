@@ -36,6 +36,7 @@ from app.services.settings_service import DEFAULT_SYSTEM_SETTINGS, set_setting
 from app.services.telegram_api import TelegramAPIError
 from app.services.telegram_html import html_error, is_html_message
 from app.services.templating import SUPPORTED_VARIABLES, render_template, unknown_placeholders
+from app.services.winner_notify import normalize_username
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -234,6 +235,14 @@ async def update_setting(key: str, data: SettingUpdate, request: Request, sessio
                 raise ValueError
         except (TypeError, ValueError) as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Musbat butun son kiriting") from exc
+    if key == "prize_contact_username":
+        try:
+            data.value = normalize_username(data.value)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Username noto'g'ri. Masalan: @username") from exc
+    if key == "winner_notify_delay" and data.value is not None:
+        if isinstance(data.value, bool) or not isinstance(data.value, int | float) or not 0 <= data.value <= 3600:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "0 dan 3600 gacha son kiriting")
     row = await set_setting(session, key, data.value)
     await log_action(session, "settings.updated", admin_id=admin.id, entity_type="setting", entity_id=key, details={"value": data.value}, ip_address=client_ip(request))
     await session.commit()

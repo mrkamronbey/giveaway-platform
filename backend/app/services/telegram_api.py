@@ -88,7 +88,8 @@ class TelegramClient:
         try:
             member = await self.call("getChatMember", chat_id=chat, user_id=user_id)
         except TelegramAPIError as exc:
-            if exc.code == 400 and "user not found" in exc.description.lower():
+            gone = ("user not found", "participant_id_invalid", "member not found")  # same as the bot's checker
+            if exc.code == 400 and any(text in exc.description.lower() for text in gone):
                 return False
             log.warning("getChatMember(%s, %s) failed: %s", chat, user_id, exc)
             return None

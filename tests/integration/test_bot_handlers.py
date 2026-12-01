@@ -167,10 +167,11 @@ def tg():
 
         async def channel_event(self, uid: int, chat: str, joined: bool) -> None:
             u = user(uid)
-            session.aliases["-1000000000001"] = chat
+            chat_id = -1000000000001 - CHATS.index(chat)  # every channel has its own numeric id
+            session.aliases[str(chat_id)] = chat
             old, new = (ChatMemberLeft(user=u), ChatMemberMember(user=u)) if joined else (ChatMemberMember(user=u), ChatMemberLeft(user=u))
             ev = ChatMemberUpdated(
-                chat=Chat(id=-1000000000001, type="channel", username=chat.lstrip("@")), from_user=u,
+                chat=Chat(id=chat_id, type="channel", username=chat.lstrip("@")), from_user=u,
                 date=datetime.now(UTC), old_chat_member=old, new_chat_member=new,
             )
             await self.feed(chat_member=ev)
@@ -205,7 +206,8 @@ async def test_full_registration_flow_and_referrals(tg):
     assert isinstance(kb, InlineKeyboardMarkup)
     assert [b[0].url for b in kb.inline_keyboard[:2]] == ["https://t.me/chan_one", "https://t.me/chan_two"]
     assert kb.inline_keyboard[0][0].text == "➕ Kanal 1"
-    assert kb.inline_keyboard[-2][0].callback_data == f"chk:{c.id}"
+    assert len(kb.inline_keyboard) == 3  # two channels + check, nothing else
+    assert [b.callback_data for b in kb.inline_keyboard[-1]] == [f"chk:{c.id}"]
 
     # not subscribed yet → the message is edited with the missing channels
     tg.session.clear()
@@ -434,10 +436,11 @@ async def test_buttons_replace_commands(tg):
     assert [c.command for c in bot_main.COMMANDS] == ["start"]
     c = await create_contest()
     await tg.text(1, "/start")
-    info = tg.session.sent(1)[-1].reply_markup.inline_keyboard[-1]
-    assert [b.callback_data for b in info] == [f"rules:{c.id}", f"help:{c.id}"]
-    for button, expected in zip(info, ("qoidalar", "Yordam"), strict=True):
-        await tg.callback(1, button.callback_data)
+    last_row = tg.session.sent(1)[-1].reply_markup.inline_keyboard[-1]
+    assert [b.callback_data for b in last_row] == [f"chk:{c.id}"]
+    # rules/help buttons are gone but stay usable on messages sent earlier
+    for data, expected in ((f"rules:{c.id}", "qoidalar"), (f"help:{c.id}", "Yordam")):
+        await tg.callback(1, data)
         assert expected in tg.session.last_text(1)
     await tg.callback(1, f"res:{c.id}")  # not registered: nothing to show
     assert "Yordam" in tg.session.last_text(1)

@@ -17,6 +17,8 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, tuple[Any, str]] = {
     "default_timezone": ("Asia/Tashkent", "Standart vaqt zonasi"),
     "default_language": ("uz", "Standart til"),
     "registration_followup_delay": (2.5, "Ro'yxatdan o'tgandan keyingi taklif xabari kechikishi (soniya)"),
+    "prize_contact_username": (None, "«Sovg'amni olish» tugmasi kimning chatini ochadi. Bo'sh = g'olibni aniqlagan admin"),
+    "winner_notify_delay": (15, "G'olibga xabar necha soniyadan keyin ketadi. Sahnadagi animatsiya taxminan 12 soniya"),
     "maintenance_mode": (False, "Texnik ishlar rejimi: bot yangi foydalanuvchilarni qabul qilmaydi"),
 }
 

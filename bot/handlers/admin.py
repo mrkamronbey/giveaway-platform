@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.permissions import CHANNELS_WRITE, has_permission
 from app.models import AdminUser
+from app.services import referral_service as rs
 from bot.context import make_ctx
 from bot.keyboards.builders import admin_keyboard
 
@@ -35,6 +36,11 @@ class IsAdmin(BaseFilter):
 @router.message(CommandStart(deep_link=False, magic=~F.args), IsAdmin())
 async def admin_start(message: Message, session: AsyncSession, bot: Bot, state: FSMContext, admin: AdminUser) -> None:
     await state.clear()
+    # Keeps the admin's current username: the winners' prize button opens this chat by default.
+    tg = message.from_user
+    await rs.upsert_user(session, telegram_id=tg.id, username=tg.username, first_name=tg.first_name,
+                         last_name=tg.last_name, language_code=tg.language_code)
+    await session.commit()
     channels = has_permission(admin.role.permissions, CHANNELS_WRITE)
     ctx = await make_ctx(session, None)
     ctx.variables["first_name"] = message.from_user.first_name

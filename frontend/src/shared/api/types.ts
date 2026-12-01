@@ -138,9 +138,22 @@ export interface Winner {
   valid_referrals: number;
   /** Plain text the admin sends from their own account. */
   congrats_text: string;
+  /** The prize message the bot sends by itself. NONE: drawn before that existed. */
+  notify_status: "NONE" | "PENDING" | "SENT" | "FAILED";
+  notify_error: string | null;
+}
+
+export interface SkippedContender {
+  order: number;
+  participant_id: number;
+  telegram_id: number | null;
+  username: string | null;
+  full_name: string | null;
+  reason: "blocked" | "left_channel";
 }
 
 export interface Draw {
+  skipped: SkippedContender[];
   id: number;
   contest_id: number;
   status: "COMPLETED" | "CONFIRMED";
@@ -169,6 +182,8 @@ export interface EligibleSummary {
   existing_draw_id: number | null;
   drawn_count: number;
   winners_limit: number;
+  /** Username whose chat the winners' prize button opens. */
+  prize_contact: string | null;
 }
 
 export interface Summary {

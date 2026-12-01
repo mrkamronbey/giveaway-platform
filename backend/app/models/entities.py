@@ -247,6 +247,9 @@ class WinnerDraw(TimestampMixin, Base):
     seed: Mapped[str] = mapped_column(String(128))
     snapshot_hash: Mapped[str] = mapped_column(String(64))
     eligible_snapshot: Mapped[list[int]] = mapped_column(JSON)
+    # Contenders passed over because they were blocked or had left a channel when their turn
+    # came: [{"order": 1-based turn in the seed's sequence, "participant_id", "reason"}]
+    skipped: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
     drawn_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
@@ -269,6 +272,11 @@ class Winner(Base):
     position: Mapped[int] = mapped_column(Integer)
     valid_referrals_at_draw: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    # The automatic prize message: PENDING → SENT | FAILED; NONE = drawn before the feature existed
+    notify_status: Mapped[str] = mapped_column(String(16), default="PENDING", server_default="NONE", index=True)
+    notify_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    notify_error: Mapped[str | None] = mapped_column(String(255))
+    notified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     draw: Mapped[WinnerDraw] = relationship(back_populates="winners")
     participant: Mapped[ContestParticipant] = relationship(lazy="joined")
