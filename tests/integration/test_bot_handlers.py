@@ -271,6 +271,8 @@ async def test_full_registration_flow_and_referrals(tg):
     to_inviter = [m.text for m in tg.session.sent(1)]
     assert any("Ajoyib" in t and "<b>1</b>" in t for t in to_inviter)  # referral_added
     assert any("Tabriklaymiz" in t for t in to_inviter)  # referral_goal_reached (min_referrals=1)
+    assert any("Umumiy takliflar soni: <b>1</b>" in t for t in to_inviter)
+    assert not any("aqiqiy" in t for t in to_inviter)
 
     # menu commands / buttons for a registered user
     for cmd in ("👥 Do'st taklif qilish", "🏆 Umumiy reyting", "📊 Mening natijam", "🔗 Taklif havolam", "📜 Qoidalar", "ℹ️ Yordam", "salom"):
@@ -292,11 +294,13 @@ async def test_full_registration_flow_and_referrals(tg):
         assert ref.status == ReferralStatus.INACTIVE
     assert (await _participant(1)).valid_referrals_count == 0
     assert tg.session.sent(1) and tg.session.sent(2)
+    assert "Umumiy takliflar soni: <b>0</b>" in tg.session.last_text(1)
 
     # ...and comes back → referral restored
     tg.session.members.add((CHATS[0], 2))
     await tg.channel_event(2, CHATS[0], joined=True)
     assert (await _participant(1)).valid_referrals_count == 1
+    assert "Umumiy takliflar soni: <b>1</b>" in tg.session.last_text(1)
 
 
 async def test_subscription_check_on_message_older_than_48h(tg):

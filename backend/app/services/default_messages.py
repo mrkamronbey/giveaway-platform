@@ -127,14 +127,14 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
         "title": "Taklif qo'shildi (taklif qiluvchiga)",
         "text": (
             "🎉 Ajoyib! Sizning taklif havolangiz orqali yana 1 ta do'stingiz ro'yxatdan o'tdi!\n\n"
-            "✅ Haqiqiy takliflar: <b>{valid_referrals}</b>\n"
+            "✅ Umumiy takliflar soni: <b>{valid_referrals}</b>\n"
             "🏆 G'olib bo'lish uchun yana <b>{remaining_referrals}</b> ta do'st taklif qilishingiz kerak."
         ),
     },
     "referral_goal_reached": {
         "title": "Minimal taklifga yetildi",
         "text": (
-            "🏆 Tabriklaymiz! Siz <b>{valid_referrals}</b> ta haqiqiy do'st taklif qildingiz va "
+            "🏆 Tabriklaymiz! Siz <b>{valid_referrals}</b> ta do'st taklif qildingiz va "
             "g'oliblikka da'vogarlar ro'yxatiga kirdingiz!"
         ),
     },
@@ -143,13 +143,13 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
         "text": (
             "⚠️ Siz taklif qilgan <b>{invited_name}</b> majburiy kanaldan chiqib ketdi.\n\n"
             "➖ Hisobingizdan <b>1 ta taklif ayrildi</b>.\n"
-            "✅ Haqiqiy takliflar: <b>{valid_referrals}</b> / {minimum_referrals}\n\n"
+            "✅ Umumiy takliflar soni: <b>{valid_referrals}</b> / {minimum_referrals}\n\n"
             "{eligibility_status}"
         ),
     },
     "referral_restored": {
         "title": "Taklif tiklandi",
-        "text": "♻️ Do'stingiz kanallarga qayta obuna bo'ldi — 1 ta taklif tiklandi. Haqiqiy takliflar: <b>{valid_referrals}</b>",
+        "text": "♻️ Do'stingiz kanallarga qayta obuna bo'ldi — 1 ta taklif tiklandi. Umumiy takliflar soni: <b>{valid_referrals}</b>",
     },
     "self_unsubscribed": {
         "title": "Ishtirokchi o'zi kanaldan chiqdi",
