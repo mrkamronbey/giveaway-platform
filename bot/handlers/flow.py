@@ -130,20 +130,24 @@ async def verify(bot: Bot, session: AsyncSession, participant: ContestParticipan
     return result
 
 
-async def _followup(bot: Bot, chat_id: int, text: str, markup, delay: float, photo: str | None) -> None:
+async def send_conditions(bot: Bot, chat_id: int, text: str, markup, photo: str | None) -> None:
     """The contest conditions, under the banner. Without a banner they still must arrive."""
+    if photo:
+        try:
+            if fits_caption(text):
+                await bot.send_photo(chat_id, photo, caption=text, reply_markup=markup)
+                return
+            await bot.send_photo(chat_id, photo)  # too long for a caption: the text follows
+        except (TelegramBadRequest, TelegramNetworkError, TelegramServerError) as exc:
+            log.warning("banner not sent to %s, text only: %s", chat_id, exc)
+    await bot.send_message(chat_id, text, reply_markup=markup, disable_web_page_preview=True)
+
+
+async def _followup(bot: Bot, chat_id: int, text: str, markup, delay: float, photo: str | None) -> None:
     current_session.set(None)  # this task outlives the handler's session
     await asyncio.sleep(delay)
     try:
-        if photo:
-            try:
-                if fits_caption(text):
-                    await bot.send_photo(chat_id, photo, caption=text, reply_markup=markup)
-                    return
-                await bot.send_photo(chat_id, photo)  # too long for a caption: the text follows
-            except (TelegramBadRequest, TelegramNetworkError, TelegramServerError) as exc:
-                log.warning("banner not sent to %s, text only: %s", chat_id, exc)
-        await bot.send_message(chat_id, text, reply_markup=markup, disable_web_page_preview=True)
+        await send_conditions(bot, chat_id, text, markup, photo)
     except Exception:  # noqa: BLE001
         log.exception("follow-up message failed")
 

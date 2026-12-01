@@ -8,7 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import StepName
 from app.services import referral_service as rs
 from bot.context import make_ctx
-from bot.handlers.flow import accepts, current_state, finish_registration, not_accepting_key, results_text, route_step, verify
+from bot.handlers.flow import (
+    accepts,
+    banner_photo,
+    current_state,
+    finish_registration,
+    not_accepting_key,
+    results_text,
+    route_step,
+    send_conditions,
+    verify,
+)
 from bot.handlers.menu import rating_page, send_rules
 from bot.keyboards.builders import channels_keyboard, contact_keyboard, invite_keyboard, main_menu_keyboard
 
@@ -75,7 +85,7 @@ async def on_contact(message: Message, bot: Bot, session: AsyncSession) -> None:
 
 
 @router.message(F.text & ~F.text.startswith("/"))
-async def on_text(message: Message, session: AsyncSession) -> None:
+async def on_text(message: Message, bot: Bot, session: AsyncSession) -> None:
     user, contest, participant = await current_state(session, message.from_user.id)
     if not participant or not contest:
         await message.answer((await make_ctx(session, contest, None, user)).t("not_registered"))
@@ -87,7 +97,7 @@ async def on_text(message: Message, session: AsyncSession) -> None:
         if participant.is_blocked:
             await message.answer(ctx.t("blocked"))
         elif text == ctx.raw("button_invite"):
-            await message.answer(ctx.t("referral_invite"), reply_markup=invite_keyboard(ctx))
+            await send_conditions(bot, message.chat.id, ctx.t("referral_invite"), invite_keyboard(ctx), banner_photo(contest))
         elif text == ctx.raw("button_rating"):
             body, keyboard = await rating_page(session, ctx, contest, participant, 1)
             await message.answer(body, reply_markup=keyboard)

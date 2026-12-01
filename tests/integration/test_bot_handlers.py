@@ -463,6 +463,29 @@ async def test_conditions_arrive_even_when_the_banner_fails(tg, monkeypatch, err
     assert message.text == text if long else "<b>1 ta</b>" in message.text
 
 
+@pytest.mark.parametrize("long", [False, True])
+async def test_invite_button_sends_the_banner_too(tg, monkeypatch, long):
+    text = "a" * 1025 if long else None
+    await _registered_with_banner(tg, monkeypatch, text=text)
+    tg.session.clear()
+    await tg.text(1, MENU[0])
+    photo, *rest = [m for m in tg.session.calls if isinstance(m, SendMessage | SendPhoto)]
+    assert isinstance(photo, SendPhoto) and photo.chat_id == 1 and photo.photo == "https://example.uz/media/banners/x.png"
+    if long:
+        (message,) = rest
+        assert photo.caption is None and message.text == text and _has_share_button(message)
+    else:
+        assert not rest and "<b>1 ta</b>" in photo.caption and _has_share_button(photo)
+
+
+async def test_invite_button_without_a_banner_is_text(tg, monkeypatch):
+    await _registered_with_banner(tg, monkeypatch, banner=None)
+    tg.session.clear()
+    await tg.text(1, MENU[0])
+    (message,) = [m for m in tg.session.calls if isinstance(m, SendMessage | SendPhoto)]
+    assert isinstance(message, SendMessage) and "<b>1 ta</b>" in message.text and _has_share_button(message)
+
+
 async def test_start_without_contest_and_unknown_user(tg):
     await tg.text(5, "/start")
     assert "faol konkurs mavjud emas" in tg.session.last_text(5)
