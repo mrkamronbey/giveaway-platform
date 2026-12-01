@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
+import re
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramServerError
 from aiogram.types import InaccessibleMessage, Message, ReplyKeyboardRemove
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,12 +51,26 @@ def not_accepting_key(contest: Contest) -> str:
     return "no_active_contest"
 
 
+CAPTION_LIMIT = 1024  # Telegram: UTF-16 units of the visible text, tags do not count
+
+
+def fits_caption(text: str) -> bool:
+    visible = html.unescape(re.sub(r"<[^<>]*>", "", text))
+    return len(visible.encode("utf-16-le")) // 2 <= CAPTION_LIMIT
+
+
+def banner_photo(contest: Contest) -> str | None:
+    """Public address of the contest banner, for Telegram to download."""
+    base = get_settings().PUBLIC_BASE_URL.rstrip("/")
+    return base + contest.banner_url if contest.banner_url and base else None
+
+
 async def send_intro(message: Message | InaccessibleMessage, contest: Contest, text: str, kb) -> None:
     """A greeting, with the contest banner when there is one."""
-    base = get_settings().PUBLIC_BASE_URL.rstrip("/")
-    if contest.banner_url and base and len(text) <= 1024:
+    photo = banner_photo(contest)
+    if photo and fits_caption(text):
         try:
-            await message.answer_photo(base + contest.banner_url, caption=text, reply_markup=kb)
+            await message.answer_photo(photo, caption=text, reply_markup=kb)
             return
         except TelegramBadRequest as exc:
             log.info("banner send failed, falling back to text: %s", exc)
@@ -114,10 +130,19 @@ async def verify(bot: Bot, session: AsyncSession, participant: ContestParticipan
     return result
 
 
-async def _followup(bot: Bot, chat_id: int, text: str, markup, delay: float) -> None:
+async def _followup(bot: Bot, chat_id: int, text: str, markup, delay: float, photo: str | None) -> None:
+    """The contest conditions, under the banner. Without a banner they still must arrive."""
     current_session.set(None)  # this task outlives the handler's session
     await asyncio.sleep(delay)
     try:
+        if photo:
+            try:
+                if fits_caption(text):
+                    await bot.send_photo(chat_id, photo, caption=text, reply_markup=markup)
+                    return
+                await bot.send_photo(chat_id, photo)  # too long for a caption: the text follows
+            except (TelegramBadRequest, TelegramNetworkError, TelegramServerError) as exc:
+                log.warning("banner not sent to %s, text only: %s", chat_id, exc)
         await bot.send_message(chat_id, text, reply_markup=markup, disable_web_page_preview=True)
     except Exception:  # noqa: BLE001
         log.exception("follow-up message failed")
@@ -131,7 +156,8 @@ async def finish_registration(message: Message, bot: Bot, session: AsyncSession,
     await message.answer(ctx.t("registration_complete"), reply_markup=main_menu_keyboard(ctx))
     await deliver(bot, session, notes)
     delay = float(await get_setting(session, "registration_followup_delay", get_settings().REGISTRATION_FOLLOWUP_DELAY))
-    task = asyncio.create_task(_followup(bot, message.chat.id, ctx.t("referral_invite"), invite_keyboard(ctx), delay))
+    text, markup = ctx.t("referral_invite"), invite_keyboard(ctx)
+    task = asyncio.create_task(_followup(bot, message.chat.id, text, markup, delay, banner_photo(contest)))
     _background.add(task)
     task.add_done_callback(_background.discard)
 

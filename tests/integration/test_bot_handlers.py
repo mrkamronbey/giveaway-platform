@@ -18,6 +18,7 @@ from aiogram import Bot  # noqa: E402
 from aiogram.client.default import DefaultBotProperties  # noqa: E402
 from aiogram.client.session.base import BaseSession  # noqa: E402
 from aiogram.enums import ParseMode  # noqa: E402
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramServerError  # noqa: E402
 from aiogram.methods import (  # noqa: E402
     AnswerCallbackQuery,
     EditMessageReplyMarkup,
@@ -376,6 +377,86 @@ async def test_greetings_carry_the_banner(tg, monkeypatch):
     tg.subscribe(2)
     await tg.text(2, "/start")
     assert [m.caption for m in tg.session.calls if isinstance(m, SendPhoto)] == [WELCOME, WELCOME_SUBSCRIBED]
+
+
+async def _registered_with_banner(tg, monkeypatch, *, banner="/media/banners/x.png", base="https://example.uz/", text=None):
+    """Everything the user gets after sharing the contact, in order."""
+    from app.models import BotMessage, Contest
+    from app.services.message_service import invalidate_cache
+
+    monkeypatch.setattr(get_settings(), "PUBLIC_BASE_URL", base)
+    c = await create_contest(min_referrals=1)
+    async with SessionLocal() as s:
+        await set_setting(s, "registration_followup_delay", 0)
+        (await s.get(Contest, c.id)).banner_url = banner
+        if text is not None:
+            s.add(BotMessage(contest_id=c.id, key="referral_invite", language="uz", text=text))
+        await s.commit()
+    invalidate_cache()
+    tg.subscribe(1)
+    await tg.text(1, "/start")
+    await tg.text(1, "Alisher Navoiy")
+    tg.session.clear()
+    await tg.contact(1, "+998901112233")
+    done, *rest = [m for m in tg.session.calls if isinstance(m, SendMessage | SendPhoto)]
+    assert isinstance(done, SendMessage) and isinstance(done.reply_markup, ReplyKeyboardMarkup)
+    assert all(m.chat_id == 1 for m in (done, *rest))
+    return rest
+
+
+def _has_share_button(method) -> bool:
+    return [b.text for row in method.reply_markup.inline_keyboard for b in row] == ["📨 Do'stingizga yuborish"]
+
+
+async def test_conditions_come_under_the_banner(tg, monkeypatch):
+    (photo,) = await _registered_with_banner(tg, monkeypatch)
+    assert isinstance(photo, SendPhoto) and photo.photo == "https://example.uz/media/banners/x.png"
+    assert "<b>1 ta</b>" in photo.caption and "<code>https://t.me/" in photo.caption and _has_share_button(photo)
+
+
+@pytest.mark.parametrize("kw", [{"banner": None}, {"base": ""}])
+async def test_conditions_without_a_banner_are_text(tg, monkeypatch, kw):
+    (text,) = await _registered_with_banner(tg, monkeypatch, **kw)
+    assert isinstance(text, SendMessage) and "<b>1 ta</b>" in text.text and _has_share_button(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "fits"),
+    [
+        ("a" * 1024, True),
+        ("a" * 1025, False),
+        ("<b>" + "a" * 1024 + "</b>", True),  # tags do not count
+        ("&lt;" * 1024, True),  # nor does escaping
+        ("🎁" * 512, True),  # an emoji counts twice
+        ("🎁" * 513, False),
+    ],
+)
+async def test_long_conditions_follow_the_banner(tg, monkeypatch, text, fits):
+    sent = await _registered_with_banner(tg, monkeypatch, text=text)
+    if fits:
+        (photo,) = sent
+        assert photo.caption == text and _has_share_button(photo)
+    else:
+        photo, message = sent
+        assert isinstance(photo, SendPhoto) and photo.caption is None and photo.reply_markup is None
+        assert isinstance(message, SendMessage) and message.text == text and _has_share_button(message)
+
+
+@pytest.mark.parametrize("error", [TelegramBadRequest, TelegramServerError, TelegramNetworkError])
+@pytest.mark.parametrize("long", [False, True])
+async def test_conditions_arrive_even_when_the_banner_fails(tg, monkeypatch, error, long):
+    make_request = tg.session.make_request
+
+    async def no_photos(bot, method, timeout=None):
+        if isinstance(method, SendPhoto) and (method.caption or "") not in (WELCOME, WELCOME_SUBSCRIBED):
+            raise error(method=method, message="failed to get HTTP URL content")
+        return await make_request(bot, method, timeout)
+
+    monkeypatch.setattr(tg.session, "make_request", no_photos)
+    text = "a" * 1025 if long else None
+    (message,) = await _registered_with_banner(tg, monkeypatch, text=text)
+    assert isinstance(message, SendMessage) and _has_share_button(message)
+    assert message.text == text if long else "<b>1 ta</b>" in message.text
 
 
 async def test_start_without_contest_and_unknown_user(tg):
