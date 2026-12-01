@@ -26,7 +26,10 @@ async def render(session: AsyncSession, note: Notification) -> str | None:
         session, contest, participant, user, (texts.get("eligible_yes", "✅"), texts.get("eligible_no", "⏳"))
     )
     variables.update(note.extra)
-    return await message_service.get_text(session, contest.id, note.key, variables, contest.language)
+    key = note.key
+    if key == "referral_added" and not variables["remaining_referrals"]:
+        key = "referral_added_done"  # nothing left to ask for
+    return await message_service.get_text(session, contest.id, key, variables, contest.language)
 
 
 async def deliver(session: AsyncSession, notes: list[Notification], send: Sender) -> int:

@@ -272,3 +272,29 @@ async def test_concurrent_duplicate_start_creates_one_participant(checker):
     await asyncio.gather(*(start(c.id, 777) for _ in range(8)))
     async with SessionLocal() as s:
         assert await s.scalar(select(func.count()).select_from(ContestParticipant)) == 1
+
+
+async def test_added_message_asks_for_more_only_below_the_minimum(checker):
+    from app.services.notification_service import render
+
+    c = await create_contest(min_referrals=2)
+    join, _ = await register(c.id, 1, checker)
+    texts = []
+    for friend in (2, 3, 4):
+        _, reg = await register(c.id, friend, checker, code=join.participant.referral_code)
+        (note,) = [n for n in reg.notifications if n.key == "referral_added"]
+        async with SessionLocal() as s:
+            texts.append(await render(s, note))
+    below, reached, above = texts
+    assert "soni: <b>1</b>" in below and "yana <b>1</b> ta do'st taklif" in below and "da'vogar" not in below
+    for text, n in ((reached, 2), (above, 3)):
+        assert f"soni: <b>{n}</b>" in text and "Siz g'oliblikka da'vogarsiz!" in text
+        assert "kerak" not in text and "{" not in text
+
+    # enough friends, but the inviter left a channel: no promise
+    async with SessionLocal() as s:
+        p = await s.get(ContestParticipant, join.participant.id)
+        p.is_eligible = False
+        await s.commit()
+        text = await render(s, note)
+    assert "Hali g'oliblikka da'vogar emassiz" in text and "da'vogarsiz" not in text and "kerak" not in text

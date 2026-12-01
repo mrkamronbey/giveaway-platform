@@ -124,11 +124,19 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
         "text": "🔗 Sizning shaxsiy taklif havolangiz:\n\n<code>{referral_link}</code>",
     },
     "referral_added": {
-        "title": "Taklif qo'shildi (taklif qiluvchiga)",
+        "title": "Taklif qo'shildi (minimal songa yetguncha)",
         "text": (
             "🎉 Ajoyib! Sizning taklif havolangiz orqali yana 1 ta do'stingiz ro'yxatdan o'tdi!\n\n"
             "✅ Umumiy takliflar soni: <b>{valid_referrals}</b>\n"
             "🏆 G'olib bo'lish uchun yana <b>{remaining_referrals}</b> ta do'st taklif qilishingiz kerak."
+        ),
+    },
+    "referral_added_done": {
+        "title": "Taklif qo'shildi (minimal songa yetgan bo'lsa)",
+        "text": (
+            "🎉 Ajoyib! Sizning taklif havolangiz orqali yana 1 ta do'stingiz ro'yxatdan o'tdi!\n\n"
+            "✅ Umumiy takliflar soni: <b>{valid_referrals}</b>\n"
+            "{eligibility_status}"
         ),
     },
     "referral_goal_reached": {
