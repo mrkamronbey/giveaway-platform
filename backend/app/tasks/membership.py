@@ -97,7 +97,8 @@ async def run_membership_cycle(
                     await session.commit()
                     continue
                 before = participant.is_subscribed
-                notes = await apply_subscription_state(session, participant, contest, not missing, "membership_monitor")
+                left = tuple(c.id for c in missing)
+                notes = await apply_subscription_state(session, participant, contest, not missing, "membership_monitor", left)
                 await session.commit()
                 if before != participant.is_subscribed:
                     stats["changed"] += 1

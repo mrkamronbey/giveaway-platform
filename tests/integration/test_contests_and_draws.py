@@ -57,7 +57,7 @@ async def test_membership_monitor_cycle(checker):
         await s.commit()
     sent: list[tuple[int, str]] = []
 
-    async def send(chat_id, text):
+    async def send(chat_id, text, reply_markup=None):
         sent.append((chat_id, text))
         return True
 

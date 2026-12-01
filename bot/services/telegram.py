@@ -14,6 +14,7 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
     TelegramServerError,
 )
+from aiogram.types import InlineKeyboardMarkup
 
 from app.services.referral_service import MembershipChecker
 
@@ -54,10 +55,11 @@ RETRY_DELAYS = (1.0, 3.0)  # seconds between attempts of one message
 
 
 def make_sender(bot: Bot):
-    async def send(chat_id: int, text: str) -> bool:
+    async def send(chat_id: int, text: str, reply_markup: dict | None = None) -> bool:
+        keyboard = InlineKeyboardMarkup.model_validate(reply_markup) if reply_markup else None
         for delay in (*RETRY_DELAYS, None):
             try:
-                await bot.send_message(chat_id, text, disable_web_page_preview=True)
+                await bot.send_message(chat_id, text, reply_markup=keyboard, disable_web_page_preview=True)
                 return True
             except (TelegramForbiddenError, TelegramBadRequest) as exc:
                 log.info("cannot message %s: %s", chat_id, exc)

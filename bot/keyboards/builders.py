@@ -11,16 +11,12 @@ from aiogram.types import (
 )
 
 from app.models import Channel
+from app.services.notification_service import channels_markup
 from bot.context import Ctx
 
 
 def channels_keyboard(ctx: Ctx, channels: list[Channel], contest_id: int) -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(text=ctx.raw("button_subscribe_channel").replace("{channel_title}", ch.title), url=ch.invite_url)]
-        for ch in channels
-    ]
-    rows.append([InlineKeyboardButton(text=ctx.raw("button_check_subscription"), callback_data=f"chk:{contest_id}")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    return InlineKeyboardMarkup.model_validate(channels_markup(ctx.texts, ctx.variables, channels, contest_id))
 
 
 def contact_keyboard(ctx: Ctx) -> ReplyKeyboardMarkup:

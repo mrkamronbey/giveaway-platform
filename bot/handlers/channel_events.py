@@ -60,20 +60,24 @@ async def on_chat_member(event: ChatMemberUpdated, session: AsyncSession, bot: B
         await session.commit()
         return
     joined = is_member_status(event.new_chat_member)
-    contest_ids = sorted({c.contest_id for c in channels})
+    by_contest: dict[int, tuple[int, ...]] = {}  # contest → its channels in this chat
+    for channel in sorted(channels, key=lambda c: c.contest_id):
+        by_contest[channel.contest_id] = (*by_contest.get(channel.contest_id, ()), channel.id)
     user_id, telegram_id = user.id, user.telegram_id
     await session.commit()  # no transaction is kept open while waiting for the lock
     async with _user_lock(telegram_id):
-        for contest_id in contest_ids:
+        for contest_id, touched in by_contest.items():
             try:
-                await _apply(session, bot, event.chat.id, contest_id, user_id, telegram_id, joined)
+                await _apply(session, bot, event.chat.id, contest_id, touched, user_id, telegram_id, joined)
             except Exception:  # noqa: BLE001 - the other contests must not lose the update
                 log.exception("membership update failed user=%s contest=%s", telegram_id, contest_id)
                 await session.rollback()
                 await _recheck_soon(session, contest_id, user_id)
 
 
-async def _apply(session: AsyncSession, bot: Bot, chat_id: int, contest_id: int, user_id: int, telegram_id: int, joined: bool) -> None:
+async def _apply(
+    session: AsyncSession, bot: Bot, chat_id: int, contest_id: int, touched: tuple[int, ...], user_id: int, telegram_id: int, joined: bool
+) -> None:
     contest = await session.get(Contest, contest_id)
     participant = await rs.get_participant(session, contest_id, user_id) if contest else None
     if participant is None or participant.registered_at is None:
@@ -90,8 +94,14 @@ async def _apply(session: AsyncSession, bot: Bot, chat_id: int, contest_id: int,
         return
     else:
         # Confirmed, or Telegram did not answer: then the update itself is the proof.
-        notes = await rs.apply_subscription_state(session, participant, contest, False, "chat_member_left")
+        notes = await rs.apply_subscription_state(session, participant, contest, False, "chat_member_left", touched)
     await session.commit()
+    if not joined:
+        for note in notes:
+            if note.key == "self_unsubscribed":  # name every channel left, not only this one
+                others = [c for c in await rs.get_active_channels(session, contest_id) if c.id not in note.channel_ids]
+                missing, _ = await rs.check_membership(others, telegram_id, checker)
+                note.channel_ids += tuple(c.id for c in missing)
     await deliver(bot, session, notes)
     log.info("membership update user=%s contest=%s joined=%s", telegram_id, contest_id, joined)
 

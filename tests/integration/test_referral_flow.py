@@ -284,7 +284,7 @@ async def test_added_message_asks_for_more_only_below_the_minimum(checker):
         _, reg = await register(c.id, friend, checker, code=join.participant.referral_code)
         (note,) = [n for n in reg.notifications if n.key == "referral_added"]
         async with SessionLocal() as s:
-            texts.append(await render(s, note))
+            texts.append((await render(s, note))[0])
     below, reached, above = texts
     assert "soni: <b>1</b>" in below and "yana <b>1</b> ta do'st taklif" in below and "da'vogar" not in below
     for text, n in ((reached, 2), (above, 3)):
@@ -296,5 +296,6 @@ async def test_added_message_asks_for_more_only_below_the_minimum(checker):
         p = await s.get(ContestParticipant, join.participant.id)
         p.is_eligible = False
         await s.commit()
-        text = await render(s, note)
+        text, buttons = await render(s, note)
+    assert buttons is None
     assert "Hali g'oliblikka da'vogar emassiz" in text and "da'vogarsiz" not in text and "kerak" not in text

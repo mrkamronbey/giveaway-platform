@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import StepName
 from app.services import referral_service as rs
+from app.services.notification_service import channel_list
 from bot.context import make_ctx
 from bot.handlers.flow import (
     accepts,
@@ -55,7 +56,7 @@ async def _handle_phone(message: Message, bot: Bot, session: AsyncSession, raw: 
     if not subscription.subscribed:
         missing = subscription.missing + subscription.unverifiable
         await message.answer(
-            ctx.t("not_subscribed", missing_channels="\n".join(f"• {c.title}" for c in missing)),
+            ctx.t("not_subscribed", missing_channels=channel_list(missing)),
             reply_markup=channels_keyboard(ctx, missing, contest.id),
         )
         return

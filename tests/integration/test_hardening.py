@@ -102,7 +102,7 @@ async def test_monitor_survives_one_broken_channel(checker):
             p.subscription_checked_at = None
         await s.commit()
 
-    async def send(*_):
+    async def send(*_, **__):
         return True
 
     stats = await run_membership_cycle(SessionLocal, checker, send)

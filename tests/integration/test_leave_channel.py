@@ -6,14 +6,17 @@ from datetime import UTC, datetime
 
 import pytest
 from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, TelegramServerError
-from aiogram.methods import GetChatMember, SendMessage
+from aiogram.methods import EditMessageText, GetChatMember, SendMessage
 from aiogram.types import Chat, ChatMemberBanned, ChatMemberMember, ChatMemberRestricted, ChatMemberUpdated
 from aiogram.types import User as TgUser
 from sqlalchemy import select
 
 from app.core.database import SessionLocal
-from app.models import Channel, Contest, ContestParticipant, ContestStatus, Referral, ReferralStatus, User
+from app.models import BotMessage, Channel, Contest, ContestParticipant, ContestStatus, Referral, ReferralStatus, User
+from app.services import message_service
 from app.services import referral_service as rs
+from app.services.notification_service import render
+from app.services.telegram_api import TelegramClient
 from app.tasks.membership import run_membership_cycle
 from bot.handlers import channel_events
 from bot.services import telegram as bot_telegram
@@ -137,7 +140,7 @@ async def test_leave_update_handled_after_a_quick_return_is_ignored(tg, checker)
     checker.leave(CHATS[0], FRIEND)
     sent = []
 
-    async def send(chat_id, text):
+    async def send(chat_id, text, reply_markup=None):
         sent.append(chat_id)
         return True
 
@@ -253,6 +256,184 @@ async def test_friend_without_inviter(tg, checker):  # noqa: F811
     await register(c.id, 5, checker)
     await _leave(tg, uid=5)
     assert len(_texts(tg, 5)) == 1
+
+
+# ------------------------------------------------ what the person who left is shown
+
+
+def _buttons(markup) -> list[str]:
+    return [b.url or b.callback_data for row in markup.inline_keyboard for b in row]
+
+
+ONE, TWO = "https://t.me/chan_one", "https://t.me/chan_two"
+
+
+@pytest.mark.parametrize(("chat", "name", "other", "url"), [(CHATS[0], "Kanal 1", "Kanal 2", ONE), (CHATS[1], "Kanal 2", "Kanal 1", TWO)])
+async def test_who_left_sees_which_channel_and_the_check_button(tg, checker, chat, name, other, url):  # noqa: F811
+    c = await _pair(tg, checker)
+    await _leave(tg, chat)
+    (m,) = tg.session.sent(FRIEND)
+    assert f"• {name}" in m.text and other not in m.text and "{" not in m.text
+    assert _buttons(m.reply_markup) == [url, f"chk:{c.id}"]
+    assert [row[0].text for row in m.reply_markup.inline_keyboard] == [f"➕ {name}", "✅ Obunani tekshirish"]
+    (to_inviter,) = tg.session.sent(INVITER)
+    assert to_inviter.reply_markup is None  # nothing for the inviter to join
+    asked = [m.chat_id for m in tg.session.calls if isinstance(m, GetChatMember)]
+    assert len(asked) == len(set(asked)) == 2  # each channel once
+
+
+async def test_who_left_both_channels_sees_both(tg, checker):  # noqa: F811
+    c = await _pair(tg, checker)
+    tg.session.members.discard((CHATS[1], FRIEND))  # its update comes later
+    await _leave(tg, CHATS[0])
+    (m,) = tg.session.sent(FRIEND)
+    assert "• Kanal 1\n• Kanal 2" in m.text and _buttons(m.reply_markup) == [ONE, TWO, f"chk:{c.id}"]
+    await tg.channel_event(FRIEND, CHATS[1], joined=False)
+    assert len(tg.session.sent(FRIEND)) == 1
+
+
+async def test_other_channel_that_cannot_be_checked_is_not_blamed(tg, checker, monkeypatch):  # noqa: F811
+    c = await _pair(tg, checker)
+    real = tg.session.make_request
+
+    async def half_down(bot, method, timeout=None):
+        if isinstance(method, GetChatMember) and method.chat_id == CHATS[1]:
+            raise TelegramNetworkError(method=method, message="down")
+        return await real(bot, method, timeout)
+
+    monkeypatch.setattr(tg.session, "make_request", half_down)
+    await _leave(tg, CHATS[0])
+    (m,) = tg.session.sent(FRIEND)
+    assert "Kanal 2" not in m.text and _buttons(m.reply_markup) == [ONE, f"chk:{c.id}"]
+
+
+async def test_check_button_leads_back_into_the_contest(tg, checker):  # noqa: F811
+    c = await _pair(tg, checker)
+    await _leave(tg, CHATS[0])
+    tg.session.clear()
+    await tg.callback(FRIEND, f"chk:{c.id}")  # pressed without joining
+    (edit,) = [m for m in tg.session.calls if isinstance(m, EditMessageText)]
+    assert "• Kanal 1" in edit.text and _buttons(edit.reply_markup) == [ONE, f"chk:{c.id}"]
+    assert await _state(c.id) == (0, False)
+
+    tg.session.members.add((CHATS[0], FRIEND))  # joined; the button is faster than the update
+    tg.session.clear()
+    await tg.callback(FRIEND, f"chk:{c.id}")
+    assert await _state(c.id) == (1, True)
+    assert "qayta obuna bo'ldi" in _texts(tg)[-1]  # the inviter gets +1 back
+    (back,) = tg.session.sent(FRIEND)
+    assert "ishtirokchisisiz" in back.text and back.reply_markup.keyboard  # the menu
+    await tg.channel_event(FRIEND, CHATS[0], joined=True)  # the late update changes nothing
+    assert await _state(c.id) == (1, True) and len(_texts(tg)) == 1
+
+
+async def test_check_button_does_not_bring_two_messages(tg, checker):  # noqa: F811
+    """The update has not come yet, the button itself discovers that the person left."""
+    c = await _pair(tg, checker)
+    tg.session.members.discard((CHATS[0], FRIEND))
+    await tg.callback(FRIEND, f"chk:{c.id}")
+    assert await _state(c.id) == (0, False) and len(_texts(tg)) == 1
+    assert not tg.session.sent(FRIEND)  # only the edited message
+    assert len([m for m in tg.session.calls if isinstance(m, EditMessageText)]) == 1
+
+
+async def test_the_sweep_sends_the_same_buttons(tg, checker):  # noqa: F811
+    c = await _pair(tg, checker)
+    async with SessionLocal() as s:
+        for p in (await s.scalars(select(ContestParticipant))).all():
+            p.subscription_checked_at = None
+        await s.commit()
+    checker.leave(CHATS[1], FRIEND)
+    sent = {}
+
+    async def send(chat_id, text, reply_markup=None):
+        sent[chat_id] = text, reply_markup
+        return True
+
+    stats = await run_membership_cycle(SessionLocal, checker, send)
+    assert stats["notifications"] == 2 and sent[INVITER][1] is None
+    text, markup = sent[FRIEND]
+    assert "• Kanal 2" in text and "Kanal 1" not in text
+    assert markup == {"inline_keyboard": [
+        [{"text": "➕ Kanal 2", "url": TWO}], [{"text": "✅ Obunani tekshirish", "callback_data": f"chk:{c.id}"}],
+    ]}
+
+
+async def test_worker_client_passes_the_buttons_to_telegram(monkeypatch):
+    client, calls = TelegramClient(token="1:x"), []
+
+    async def call(method, **params):
+        calls.append((method, params))
+
+    monkeypatch.setattr(client, "call", call)
+    assert await client.send_message(5, "x", reply_markup={"inline_keyboard": []})
+    await client.close()
+    assert calls[0][1]["reply_markup"] == {"inline_keyboard": []} and calls[0][1]["chat_id"] == 5
+
+
+async def test_custom_button_texts_and_unsafe_channel_names(tg, checker):  # noqa: F811
+    c = await _pair(tg, checker)
+    async with SessionLocal() as s:
+        (await s.scalar(select(Channel).where(Channel.username == "chan_one"))).title = "A & <B> {full_name}"
+        s.add(BotMessage(contest_id=c.id, key="button_subscribe_channel", language="uz", text="📢 {channel_title}"))
+        s.add(BotMessage(contest_id=c.id, key="button_check_subscription", language="uz", text="✅ Tasdiqlash"))
+        await s.commit()
+    message_service.invalidate_cache()
+    await _leave(tg, CHATS[0])
+    (m,) = tg.session.sent(FRIEND)
+    assert "• A &amp; &lt;B&gt; {full_name}" in m.text  # Telegram would refuse a raw "<"
+    assert [row[0].text for row in m.reply_markup.inline_keyboard] == ["📢 A & <B> {full_name}", "✅ Tasdiqlash"]
+
+
+@pytest.mark.parametrize(("off", "expected"), [((), [ONE]), (("chan_one",), [TWO]), (("chan_one", "chan_two"), None)])
+async def test_channel_removed_before_the_message_went_out(checker, off, expected):
+    c = await create_contest()
+    join, _ = await register(c.id, FRIEND, checker)
+    async with SessionLocal() as s:
+        one = await s.scalar(select(Channel).where(Channel.username == "chan_one"))
+        note = rs.Notification(FRIEND, c.id, "self_unsubscribed", join.participant.id, channel_ids=(one.id,))
+        for ch in (await s.scalars(select(Channel).where(Channel.username.in_(off)))).all():
+            ch.is_active = False
+        await s.commit()
+        text, markup = await render(s, note)
+    assert "{" not in text
+    assert (markup and [r[0].get("url") for r in markup["inline_keyboard"]][:-1]) == expected
+
+
+async def test_label_with_a_variable_is_not_html_escaped(tg, checker):  # noqa: F811
+    c = await _pair(tg, checker)
+    async with SessionLocal() as s:
+        (await s.get(Contest, c.id)).title = "Kitob & qalam"
+        s.add(BotMessage(contest_id=c.id, key="button_check_subscription", language="uz", text="✅ {contest_title}"))
+        await s.commit()
+    message_service.invalidate_cache()
+    await _leave(tg)
+    (m,) = tg.session.sent(FRIEND)
+    assert m.reply_markup.inline_keyboard[-1][0].text == "✅ Kitob & qalam"
+
+
+async def test_shared_channel_gives_each_contest_its_own_buttons(tg, checker, monkeypatch):  # noqa: F811
+    """Telegram cannot confirm, so the channel is known from the update alone."""
+    a, b = await _pair(tg, checker), await _pair(tg, checker)
+    real = tg.session.make_request
+
+    async def half_down(bot, method, timeout=None):
+        if isinstance(method, GetChatMember) and method.chat_id != CHATS[1]:
+            raise TelegramNetworkError(method=method, message="down")
+        return await real(bot, method, timeout)
+
+    monkeypatch.setattr(tg.session, "make_request", half_down)
+    await _leave(tg)
+    assert [_buttons(m.reply_markup) for m in tg.session.sent(FRIEND)] == [[ONE, f"chk:{a.id}"], [ONE, f"chk:{b.id}"]]
+
+
+async def test_join_update_discovers_another_channel_was_left(tg, checker):  # noqa: F811
+    c = await _pair(tg, checker)
+    tg.session.members.discard((CHATS[1], FRIEND))  # that update was missed
+    await _join(tg, CHATS[0])
+    assert await _state(c.id) == (0, False)
+    (m,) = tg.session.sent(FRIEND)
+    assert "• Kanal 2" in m.text and "Kanal 1" not in m.text and _buttons(m.reply_markup) == [TWO, f"chk:{c.id}"]
 
 
 def test_bot_asks_telegram_for_membership_updates():

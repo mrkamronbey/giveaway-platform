@@ -126,7 +126,8 @@ async def deliver(bot: Bot, session: AsyncSession, notes) -> None:
 async def verify(bot: Bot, session: AsyncSession, participant: ContestParticipant, contest: Contest, telegram_id: int):
     result = await rs.verify_subscription(session, participant, contest, telegram_id, make_checker(bot))
     await session.commit()
-    await deliver(bot, session, result.notifications)
+    # The person is here and every caller shows the missing channels: no second message about them.
+    await deliver(bot, session, [n for n in result.notifications if n.key != "self_unsubscribed"])
     return result
 
 

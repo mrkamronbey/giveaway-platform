@@ -161,7 +161,11 @@ DEFAULT_MESSAGES: dict[str, dict[str, str]] = {
     },
     "self_unsubscribed": {
         "title": "Ishtirokchi o'zi kanaldan chiqdi",
-        "text": "⚠️ Siz majburiy kanallardan biridan chiqib ketdingiz. Konkursda qatnashishni davom ettirish uchun qayta obuna bo'ling va /start bosing.",
+        "text": (
+            "⚠️ Siz majburiy kanaldan chiqib ketdingiz:\n\n"
+            "{missing_channels}\n\n"
+            "Konkursda qatnashishni davom ettirish uchun qayta obuna bo'ling va pastdagi tekshirish tugmasini bosing 👇"
+        ),
     },
     "already_registered": {
         "title": "Allaqachon ro'yxatdan o'tgan",

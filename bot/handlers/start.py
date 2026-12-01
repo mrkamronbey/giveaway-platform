@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Contest, StepName
 from app.services import referral_service as rs
+from app.services.notification_service import channel_list
 from app.services.settings_service import get_setting
 from bot.context import make_ctx
 from bot.handlers.flow import accepts, greet, load_user, not_accepting_key, route_step, verify
@@ -91,7 +92,7 @@ async def check_subscription(callback: CallbackQuery, session: AsyncSession, bot
     result = await verify(bot, session, participant, contest, user.telegram_id)
     if not result.subscribed:
         missing = result.missing + result.unverifiable
-        text = ctx.t("not_subscribed", missing_channels="\n".join(f"• {c.title}" for c in missing))
+        text = ctx.t("not_subscribed", missing_channels=channel_list(missing))
         await callback.answer("❗", show_alert=False)
         kb = channels_keyboard(ctx, missing, contest.id)
         # Messages older than 48h arrive as InaccessibleMessage (no edit_* methods).

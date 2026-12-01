@@ -45,6 +45,7 @@ class Notification:
     key: str
     participant_id: int
     extra: dict = field(default_factory=dict)
+    channel_ids: tuple[int, ...] = ()  # the channels to join again
 
 
 @dataclass
@@ -393,7 +394,8 @@ async def check_membership(
 
 
 async def apply_subscription_state(
-    session: AsyncSession, participant: ContestParticipant, contest: Contest, subscribed: bool, reason: str
+    session: AsyncSession, participant: ContestParticipant, contest: Contest, subscribed: bool, reason: str,
+    missing_ids: tuple[int, ...] = (),
 ) -> list[Notification]:
     # Lock + refresh: the caller may have waited on Telegram since loading the row.
     await session.scalar(_lock_participant(participant.id))
@@ -412,7 +414,7 @@ async def apply_subscription_state(
     if not subscribed and participant.registered_at is not None:
         user = await session.get(User, participant.user_id)
         if user is not None:
-            notes.append(Notification(user.telegram_id, contest.id, "self_unsubscribed", participant.id))
+            notes.append(Notification(user.telegram_id, contest.id, "self_unsubscribed", participant.id, channel_ids=missing_ids))
     return notes
 
 
@@ -434,7 +436,7 @@ async def verify_subscription(
             # verified stays unsubscribed, a subscribed user is not penalised.
             return SubscriptionResult(participant.is_subscribed, missing, unverifiable)
     subscribed = not missing
-    notes = await apply_subscription_state(session, participant, contest, subscribed, reason)
+    notes = await apply_subscription_state(session, participant, contest, subscribed, reason, tuple(c.id for c in missing))
     return SubscriptionResult(subscribed, missing, unverifiable, notes)
 
 
